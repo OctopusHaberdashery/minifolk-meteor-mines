@@ -23,15 +23,17 @@ const PAL_CSS = PAL.map(p => p && p.map(css));
 // Paint a rock's cells onto its own little canvas. Edges facing up-left catch the light, edges facing down-right fall into shade.
 function paintBody(b) {
   if (!b.cv) { b.cv = newCanvas(b.w, b.h); b.g = b.cv.getContext('2d'); b.im = b.g.createImageData(b.w, b.h); }
-  const d = b.im.data, w = b.w, h = b.h, c = b.cells, seed = b.id * 977;
+  const d = b.im.data, w = b.w, h = b.h, c = b.cells, seed = b.id * 977, dusty = !b.seen;
   for (let j = 0, idx = 0; j < h; j++) for (let i = 0; i < w; i++, idx++) {
-    const v = c[idx], o = idx * 4;
+    let v = c[idx]; const o = idx * 4;
     if (!v) { d[o + 3] = 0; continue; }
+    if (dusty && isOre(v)) v = 1;              // until somebody has had a proper look, the ore is hidden under dust
     const hs = (((i * 374761393) ^ (j * 668265263) ^ seed) >>> 0) % 23;
-    let t = v === 1 ? (hs < 3 ? 1 : hs < 15 ? 2 : 3) : (hs < 6 ? 1 : hs < 16 ? 2 : 3);
+    let t = v === 1 ? (hs < 3 ? 1 : hs < 15 ? 2 : 3) : v === HUSK ? (hs < 2 ? 1 : hs < 15 ? 2 : 3) : (hs < 6 ? 1 : hs < 16 ? 2 : 3);
     if (j === 0 || !c[idx - w] || i === 0 || !c[idx - 1]) t--;
     if (j === h - 1 || !c[idx + w] || i === w - 1 || !c[idx + 1]) t++;
-    if (v > 1 && hs === 22) t = 0;             // a glint in the ore
+    if (v === HUSK) { if ((i * 3 + j * 5 + seed) % 11 === 0) t++; }            // seams between the plates
+    else if (v > 1 && hs === 22) t = 0;        // a glint in the ore
     const p = PAL[v][t < 0 ? 0 : t > 4 ? 4 : t];
     d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = 255;
   }
@@ -48,6 +50,9 @@ function podSprite(role, headId) {
   if (role === 'cutter') { box(10, 5, 4, 3, INK); px(g, 11, 6, '#aab4c0'); px(g, 12, 6, '#ff8a70'); px(g, 13, 6, '#ffe9a0'); }
   if (role === 'hauler') { box(3, 10, 9, 4, INK); box(4, 11, 7, 2, '#b07a42'); box(4, 11, 7, 1, '#d8a05a'); px(g, 5, 10, '#f2c23a'); px(g, 8, 10, '#aebcc8'); }
   if (role === 'tug') { box(10, 3, 5, 3, INK); box(10, 8, 5, 3, INK); box(11, 4, 3, 1, '#cfd5dc'); box(11, 9, 3, 1, '#cfd5dc'); px(g, 13, 5, '#cfd5dc'); px(g, 13, 8, '#cfd5dc'); }
+  if (role === 'scout') { box(10, 5, 4, 3, INK); px(g, 11, 6, '#aab4c0'); px(g, 12, 6, '#7ee0f0'); box(8, 0, 5, 3, INK); box(9, 1, 3, 1, '#dfe6ee'); px(g, 10, 0, '#7ee0f0'); px(g, 9, 2, INK); }
+  if (role === 'borer') { box(10, 3, 2, 7, INK); box(12, 4, 2, 5, INK); px(g, 14, 6, INK); box(10, 4, 2, 5, '#aab4c0'); box(12, 5, 1, 3, '#dfe6ee'); px(g, 13, 6, '#aab4c0'); px(g, 11, 5, '#6a7482'); px(g, 11, 7, '#6a7482'); px(g, 12, 6, '#6a7482'); }
+  if (role === 'popper') { disc(g, 12, 10.5, 2.9, INK); disc(g, 12, 10.5, 1.9, '#4a4658'); px(g, 11, 9, '#8f86b4'); px(g, 13, 7, INK); px(g, 14, 6, '#ffe48a'); }
   disc(g, cx, cy, 5.2, INK);
   disc(g, cx, cy, 4.2, (dx, dy) => { const s = dx + dy; return s < -2.5 ? shade(col, 0.4) : s > 2.5 ? shade(col, -0.32) : col; });
   box(3, 4, 6, 4, shade(col, -0.45));                     // the bubble's rim
@@ -112,6 +117,10 @@ const ICON_MAPS = {
   cut: ['r...........', '.r....###...', '...r.#sss#..', '....r#ssss#.', '.###..rsss#.', '#sss#..r.#..', '#ssss#..r...', '#ssss#...r..', '.#sss#......', '..###.....r.', '...........r', '............'],
   fit: ['....####....', '..##....##..', '.#........#.', '.#...##...#.', '#...#..#...#', '#..#.rr.#..#', '#..#.rr.#..#', '#...#..#...#', '.#...##...#.', '.#........#.', '..##....##..', '....####....'],
   gear: ['....####....', '.##.#ss#.##.', '#ss##ss##ss#', '#sSSsssssss#', '.#Ss####ss#.', '##s#....#s##', '#ss#....#sd#', '##s#....#d##', '.#ss####dd#.', '#sssssssddd#', '#ss##sd##dd#', '.##.#dd#.##.'],
+  mast: ['....####....', '....#NN#....', '.####Nn####.', '.#pp#Nn#pp#.', '.####Nn####.', '....#Nn#....', '....#Nn#....', '....#Nn#....', '...##Nn##...', '..#ssssss#..', '..#sdddds#..', '..########..'],
+  pierce: ['.....##.....', '....#Bw#....', '....#BB#....', '...#BwBb#...', '...#BBBb#...', 'rr#BBBBbb#YY', 'rr#BBBBbb#YY', '.#BBBBBbbb#.', '.#BBBBbbbb#.', '############', '............', '............'],
+  drill: ['............', '.####.......', '#sSs##......', '#sSsdS##....', '#sSsdSsd##..', '#sSsdSsdSs##', '#sSsdSsdSs##', '#sSsdSsd##..', '#sSsdS##....', '#sSs##......', '.####.......', '............'],
+  pip: ['.........Y..', '........#o#.', '.......#....', '...#####....', '..#ddddd#...', '.#dSdddkk#..', '.#dSddkkk#..', '.#dddkkkk#..', '.#ddkkkkk#..', '..#kkkkk#...', '...#####....', '............'],
   warn: ['.....##.....', '....#YY#....', '....#YY#....', '...#Y##Y#...', '...#Y##y#...', '..#YY##yy#..', '..#YY##yy#..', '.#YYY##yyy#.', '.#YYYYyyyy#.', '#YYYY##yyyy#', '#YYYyyyyyyy#', '############'],
 };
 const _ico = {};

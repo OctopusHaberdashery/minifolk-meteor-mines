@@ -11,6 +11,20 @@ function botThink() {
     const ol = oreCells(best);
     if (ol.length) { const idx = ol[(Math.random() * ol.length) | 0]; g2w(best, idx % best.w + 0.5, ((idx / best.w) | 0) + 0.5, _p); POKE.x = _p[0]; POKE.y = _p[1]; }
   } else POKE.on = false;
+  // pick out rocks in the deep belt for the Tugs: the most ore for the trip, with enough Tugs to keep it moving
+  const nt = roleCount('tug');
+  if (nt) {
+    let asked = 0, mooredN = 0; for (const b of W.bodies) { if (b.want > 0) asked++; if (b.moored) mooredN++; }
+    while (asked + mooredN < berths() && asked < nt) {
+      let pk = null, ps = 0;
+      for (const b of W.bodies) {
+        if (b.dead || b.moored || b.want > 0 || b.tugs.length || b.n < 60) continue;
+        const worth = b.seen ? b.oreN : b.n * 0.08, sc = worth / (120 + Math.hypot(b.x, b.y)); if (worth > 40 && sc > ps) { ps = sc; pk = b; }
+      }
+      if (!pk) break;
+      setWant(pk, clamp(Math.ceil(2 * pk.mass / (TOW_K * tugPull())), 1, Math.min(MAX_HITCH, nt))); asked++;
+    }
+  }
   // sell, keeping back what the Beacon needs
   const B = lightNow();
   for (let k = 1; k < NM; k++) { const id = MATS[k].id; sell(id, Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0))); }
@@ -19,8 +33,9 @@ function botThink() {
   for (let guard = 0; guard < 20; guard++) {
     let pickF = null, pc = 1e18;
     if (S.crew.length < crewCap()) {
-      const nc = roleCount('cutter'), nh = roleCount('hauler'), nt = roleCount('tug');
-      const want = S.lvl >= 2 && nt < Math.max(1, Math.floor(nc / 2)) ? 'tug' : nh < nc ? 'hauler' : 'cutter';
+      const nc = roleCount('cutter'), nh = roleCount('hauler'), ntg = roleCount('tug'), ns = roleCount('scout'), nb = roleCount('borer'), np = roleCount('popper');
+      const want = S.lvl >= 2 && ntg < Math.max(1, Math.min(7, nc - 1)) ? 'tug' : S.lvl >= ROLES.scout.lvl && ns < (S.lvl >= 7 ? 2 : 1) ? 'scout'
+        : S.lvl >= ROLES.borer.lvl && nb < Math.min(3, Math.floor(nc / 3)) ? 'borer' : S.lvl >= ROLES.popper.lvl && np < 1 ? 'popper' : nh < nc ? 'hauler' : 'cutter';
       const c = hireCost(want); if (c < pc) { pc = c; pickF = () => hire(want); }
     }
     for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
@@ -38,6 +53,6 @@ function botRun(hours, step) {
     if (S.lvl !== lvl) { lvl = S.lvl; rep.levels.push({ lvl, h: +((S.playTime - t0) / 3600).toFixed(2), crew: S.crew.length, coins: Math.round(S.coins), rocks: W.bodies.length, chunks: W.chunks.length }); }
     if (S.light !== light) { light = S.light; rep.levels.push({ beacon: light, h: +((S.playTime - t0) / 3600).toFixed(2) }); }
   }
-  rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, rocks: W.bodies.length, chunks: W.chunks.length };
+  rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, moors: S.moors, rocks: W.bodies.length, chunks: W.chunks.length };
   return rep;
 }

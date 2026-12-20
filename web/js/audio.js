@@ -50,6 +50,10 @@ const AUDIO = {
     else if (e.t === 'split') { if (this.ok('split', 0.3)) { this.hiss(0.4, 0.28, 700, 0.5); this.tone(120, 0.45, 'sine', 0.22, 0.4); } }
     else if (e.t === 'rubble') { if (this.ok('rubble', 0.2)) this.hiss(0.3, 0.12, 900, 0.5); }
     else if (e.t === 'latch') this.tone(330, 0.12, 'square', 0.05, 1.5);
+    else if (e.t === 'fuse') [0, 0.5, 1, 1.4, 1.7, 1.95, 2.15].forEach(d => this.tone(1250, 0.05, 'square', 0.04, 1, null, this.ctx.currentTime + d));
+    else if (e.t === 'pop') { this.tone(70, 0.7, 'sine', 0.4, 0.4); this.tone(160, 0.25, 'triangle', 0.2, 0.3); this.hiss(0.7, 0.4, 420, 0.5); this.hiss(0.25, 0.25, 2400, 0.8); }
+    else if (e.t === 'moor') { this.tone(this.note(7), 0.18, 'triangle', 0.12); this.tone(this.note(12), 0.3, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.12); }
+    else if (e.t === 'seen') { if (this.ok('seen', 0.5)) { this.tone(1400, 0.07, 'sine', 0.05, 1.3); this.tone(1900, 0.1, 'sine', 0.05, 1.2, null, this.ctx.currentTime + 0.08); } }
     else if (e.t === 'level' || e.t === 'light') [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.5, 'triangle', 0.14, 0, null, this.ctx.currentTime + i * 0.09));
   },
   ui(kind) {

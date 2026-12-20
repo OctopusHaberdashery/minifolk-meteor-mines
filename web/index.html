@@ -89,6 +89,21 @@ canvas#game{position:fixed;top:0;left:0;display:block;touch-action:none;image-re
 .pill.alert.big{background:#ffe9a0;animation:nudge 2.4s ease-in-out infinite}
 .pill.alert.bad{background:#ffe0d6}
 @keyframes nudge{0%,88%,100%{transform:none}92%{transform:rotate(-4deg)}96%{transform:rotate(4deg)}}
+#radar{position:absolute;top:calc(4.6rem + env(safe-area-inset-top));right:calc(.6rem + env(safe-area-inset-right));width:6.2rem;height:6.2rem;border:2px solid var(--ink);border-radius:50%;image-rendering:pixelated;
+  pointer-events:auto;cursor:pointer;background:#17102a;box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink),0 .4rem .8rem var(--shadow)}
+.rockcard{position:absolute;left:calc(.6rem + env(safe-area-inset-left));bottom:calc(6.4rem + env(safe-area-inset-bottom));width:21rem;max-width:calc(100vw - 1.2rem);background:var(--paper);border:2px solid var(--ink);border-radius:1rem;
+  pointer-events:auto;padding:.5rem .6rem;box-shadow:0 .2rem 0 var(--ink),0 .4rem .8rem var(--shadow)}
+.rockcard .x{position:absolute;right:.2rem;top:.05rem;font-weight:900;padding:.3rem .55rem;cursor:pointer;opacity:.6}
+.rockcard .ores{margin:.25rem 0 .15rem;min-height:1.5rem}
+.rockcard .st{font-weight:900;color:var(--ink);margin:.15rem 0 .35rem}
+.rockcard .rbtns{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.rockcard .rbtns .btn{display:inline-flex;align-items:center;gap:.2rem}
+.rockcard [data-rk=eta]{margin-top:.3rem}
+.stepper{display:inline-flex;align-items:center;gap:.25rem}
+.stepper span{display:inline-flex;align-items:center;gap:.15rem;min-width:3rem;justify-content:center;font-size:1.05rem}
+.stepper .btn{min-width:2.2rem;font-size:1.1rem;font-weight:900;justify-content:center}
+.chip.husk{background:#ddd8ee}
+.has-rock .hint{display:none}
 #fps{position:absolute;left:.5rem;bottom:.3rem;color:#fff;font:700 .75rem monospace;text-shadow:0 1px 2px #000;pointer-events:none}
 
 /* ---------- panels */
@@ -177,6 +192,9 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   .banner b{font-size:1.5rem}
   .hint{bottom:calc(6rem + env(safe-area-inset-bottom))}
   .panel-open .hint{display:none}
+  .panel-open .rockcard{display:none}
+  .rockcard{bottom:calc(6rem + env(safe-area-inset-bottom))}
+  #radar{width:4.8rem;height:4.8rem}
 }
 @media (max-height:520px){ html{font-size:13px} #panel{top:calc(4rem + env(safe-area-inset-top));height:auto} }
 </style>
@@ -193,7 +211,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.1</div>
+<div class="ver">v0.2</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">
@@ -202,6 +220,8 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
     <button class="btn iconbtn" id="hMenu" data-act="menu"></button>
   </div>
   <div class="alerts" id="hAlerts"></div>
+  <canvas id="radar" title="The whole belt. Tap to look there."></canvas>
+  <div class="rockcard hidden" id="rock"></div>
   <div class="toolbar" id="toolbar"></div>
   <div class="hint hidden" id="hint"></div>
   <div id="fps" class="hidden"></div>

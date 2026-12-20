@@ -13,7 +13,7 @@ function startGame(slot, fresh) {
     if (!ok) { demoWorld(); toast("That save couldn't be opened.", true, 'warn'); return; }
   } else newGame(slot);
   SET.lastSlot = slot; saveSettings();
-  UI.inGame = true; UI.paused = false; UI.cut = false; R.parts.length = 0; R.cutLine = null;
+  UI.inGame = true; UI.paused = false; UI.cut = false; UI.sel = null; R.parts.length = 0; R.cutLine = null;
   $('title').classList.add('hidden'); document.querySelector('.ver').classList.add('hidden'); $('hud').classList.remove('hidden');
   closePanel(); buildHud();
   CAM.x = 0; CAM.y = 0; CAM.z = CAM.zMin; fitView();       // open on the whole patch, then swoop in on the station
@@ -21,7 +21,7 @@ function startGame(slot, fresh) {
   if (!fresh) setTimeout(awayNote, 900);
 }
 function toTitle() {
-  UI.inGame = false; UI.paused = false; UI.cut = false; POKE.on = false;
+  UI.inGame = false; UI.paused = false; UI.cut = false; UI.sel = null; POKE.on = false;
   closePanel(); $('hud').classList.add('hidden');
   $('title').classList.remove('hidden'); document.querySelector('.ver').classList.remove('hidden');
   demoWorld(); buildTitleMenu();
@@ -46,11 +46,11 @@ function frame(now) {
   }
   if (UI.inGame) {
     updateHud(dt);
-    liveT += dt; if (liveT >= 0.25) { liveT = 0; liveTick(); }
+    liveT += dt; if (liveT >= 0.25) { liveT = 0; liveTick(); rockCard(); radarTick(); }
     if (running) { saveT += dt; if (saveT >= SET.autosave) { saveT = 0; saveGame(); } }
   } else { titleT += dt; CAM.x = Math.sin(titleT * 0.05) * 46; CAM.y = Math.cos(titleT * 0.04) * 26; }
   render(dt);
-  let beams = POKE.on && POKE.hit ? 2 : 0; for (const p of W.pods) if (p.beam) beams++;
+  let beams = POKE.on && POKE.hit ? 2 : 0; for (const p of W.pods) if (p.beam === 1) beams++;
   AUDIO.tick(UI.inGame && running ? beams : 0);
   fpsN++; fpsT += dt;
   if (fpsT >= 0.5) { if (SET.showFps) $('fps').textContent = Math.round(fpsN / fpsT) + ' fps · ' + R.bw + '×' + R.bh + (DEV ? ' ×' + DEV_SPEED : ''); fpsN = 0; fpsT = 0; }

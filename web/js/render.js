@@ -32,9 +32,12 @@ function flyTo(x, y, z) { CAM.tx = x; CAM.ty = y; CAM.tz = clamp(z, CAM.zMin, CA
 // frame the station and whatever is parked or resting beside it
 function fitView() {
   let r = 62;
-  for (const b of W.bodies) { const d = Math.hypot(b.x, b.y) + b.r; if (d > r && d < 190 && (b.tug || Math.hypot(b.vx, b.vy) < 0.4)) r = d; }
+  for (const b of W.bodies) { const d = Math.hypot(b.x, b.y) + b.r; if (d > r && d < 200 && (b.moored || Math.hypot(b.vx, b.vy) < 0.4)) r = d; }
   flyTo(0, 0, Math.min(R.bw, R.bh) / ((r + 16) * 2));
 }
+// stand right back and take in the whole belt
+function beltView() { flyTo(0, 0, CAM.zMin); }
+const yardZoom = () => CAM.z > Math.min(R.bw, R.bh) / 560 && Math.hypot(CAM.x, CAM.y) < 40;
 
 // ---------------------------------------------------------------- dust and sparks
 function part(x, y, vx, vy, life, col, big) {
@@ -49,6 +52,9 @@ function renderEvent(e) {
   else if (e.t === 'thud' || e.t === 'bonk') for (let n = e.t === 'bonk' ? 26 : Math.min(16, 4 + e.s * 4); n > 0; n--) { const a = rand(0, TAU), v = rand(2, 14); part(e.x, e.y, Math.cos(a) * v, Math.sin(a) * v, rand(0.5, 1.4), e.t === 'bonk' ? '#ffe48a' : '#a89c8a', n % 3 === 0); }
   else if (e.t === 'split') for (let n = rich ? 30 : 14; n > 0; n--) { const a = rand(0, TAU), v = rand(1, 9); part(e.x + rand(-4, 4), e.y + rand(-4, 4), Math.cos(a) * v, Math.sin(a) * v, rand(0.6, 1.6), n % 2 ? '#d8d0c0' : '#80766a', n % 4 === 0); }
   else if (e.t === 'latch') for (let n = 8; n > 0; n--) { const a = rand(0, TAU); part(e.x, e.y, Math.cos(a) * 6, Math.sin(a) * 6, 0.5, '#9ad870', false); }
+  else if (e.t === 'pop') { for (let n = rich ? 70 : 30; n > 0; n--) { const a = rand(0, TAU), v = rand(4, 34); part(e.x, e.y, Math.cos(a) * v, Math.sin(a) * v, rand(0.5, 1.8), n % 3 === 0 ? '#ffe48a' : n % 3 === 1 ? '#ff9a4a' : '#d8d0c0', n % 2 === 0); } R.boom = { x: e.x, y: e.y, r: e.r, t: 0 }; }
+  else if (e.t === 'moor' || e.t === 'seen') for (let n = 14; n > 0; n--) { const a = n / 14 * TAU; part(e.x + Math.cos(a) * 8, e.y + Math.sin(a) * 8, Math.cos(a) * 9, Math.sin(a) * 9, 0.7, e.t === 'moor' ? '#ffe48a' : '#7ee0f0', false); }
+  else if (e.t === 'rubble') for (let n = Math.min(40, 8 + (e.r || 6) * 1.5); n > 0; n--) { const a = rand(0, TAU), d = rand(0, e.r || 6); part(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, rand(-3, 3), rand(-3, 3), rand(0.6, 1.8), n % 2 ? '#a89c8a' : '#5c544c', n % 3 === 0); }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -95,7 +101,15 @@ function render(dt) {
   drawSky(g, bw, bh, z);
 
   // the edge of the patch, and how far the hopper reaches
-  dotRing(g, ox, oy, FIELD_R, z, 120, 'rgba(255,240,200,.16)', thin, R.t * 0.01);
+  dotRing(g, ox, oy, FIELD_R, z, 260, 'rgba(255,240,200,.16)', thin, R.t * 0.004);
+  dotRing(g, ox, oy, WORK_R, z, 90, 'rgba(160,220,255,.12)', thin, -R.t * 0.008);
+  // mooring lines, and a post where each berth is
+  for (let k = 0, nb = berths(); k < nb; k++) { const a = berthAng(k), d = ST_R + 30; g.fillStyle = 'rgba(255,240,200,.5)'; g.fillRect(Math.round(ox + Math.cos(a) * d * z), Math.round(oy + Math.sin(a) * d * z), thin, thin); }
+  for (const b of W.bodies) if (b.moored) {
+    const d = Math.hypot(b.x, b.y) || 1, n = Math.max(2, Math.round(d * z / (thin * 4)));
+    g.fillStyle = 'rgba(255,240,200,.3)';
+    for (let i = 1; i < n; i++) { const f = ST_R / d + (1 - ST_R / d) * i / n; g.fillRect(Math.round(b.x * f * z + ox), Math.round(b.y * f * z + oy), thin, thin); }
+  }
   dotRing(g, ox, oy, magnetR(), z, 28, 'rgba(255,228,138,' + (0.16 + 0.1 * Math.sin(R.t * 2)).toFixed(2) + ')', thin, -R.t * 0.3);
 
   // rocks
@@ -107,6 +121,25 @@ function render(dt) {
     g.drawImage(b.cv, -b.cx, -b.cy);
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
+  // marks on rocks: the one you have picked, the ones Tugs are wanted for, a ticking Pop Pip
+  for (const b of W.bodies) {
+    const bx = b.x * z + ox, by = b.y * z + oy, rr = (b.r + 6) * z; if (bx < -rr || by < -rr || bx > bw + rr || by > bh + rr) continue;
+    if (b === UI.sel) {                         // picked out: a turning ring, and corner marks that stay big enough to see from far off
+      dotRing(g, bx, by, b.r + 3, z, Math.max(12, Math.round(b.r * z / (thin * 1.5))), '#ffffff', thin, R.t * 0.5);
+      const e = Math.max(7, (b.r + 5) * z), L = Math.max(3, Math.round(e * 0.3)), t2 = Math.max(1, thin); g.fillStyle = '#ffffff';
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const cx = Math.round(bx + sx * e), cy = Math.round(by + sy * e); g.fillRect(sx < 0 ? cx : cx - L + t2, cy, L, t2); g.fillRect(cx, sy < 0 ? cy : cy - L + t2, t2, L); }
+    }
+    if (b.want > 0 || (b.tugs.length && !b.moored)) {
+      const m = Math.max(3, thin * 3), n = Math.max(b.want, b.tugs.length), x0 = Math.round(bx - (n * (m + 1)) / 2), y0 = Math.round(by - Math.max(8, (b.r + 6) * z) - m);
+      for (let i = 0; i < n; i++) { g.fillStyle = INK; g.fillRect(x0 + i * (m + 1) - 1, y0 - 1, m + 2, m + 2); g.fillStyle = i < b.held ? '#9ad870' : i < b.tugs.length ? '#f2c23a' : '#6a7482'; g.fillRect(x0 + i * (m + 1), y0, m, m); }
+    }
+    if (b.pop && !b.fuse) { g.fillStyle = Math.floor(R.t * 2) % 2 ? '#ff9a4a' : '#ffe48a'; g.fillRect(Math.round(bx - thin), Math.round(by - thin), thin * 2, thin * 2); }
+    if (b.fuse > 0) { const on = Math.floor(R.t * (b.fuse < 1 ? 16 : 7)) % 2, s = Math.max(2, Math.round(z * 2)); g.fillStyle = INK; g.fillRect(Math.round(bx - s / 2) - 1, Math.round(by - s / 2) - 1, s + 2, s + 2); g.fillStyle = on ? '#ffffff' : '#ff5a4a'; g.fillRect(Math.round(bx - s / 2), Math.round(by - s / 2), s, s); }
+  }
+  if (R.boom) {                                // the ring of a Pop
+    const B = R.boom; B.t += dt;
+    if (B.t > 0.45) R.boom = null; else dotRing(g, B.x * z + ox, B.y * z + oy, B.r * (0.4 + B.t * 3.4), z, 48, 'rgba(255,236,170,' + (1 - B.t / 0.45).toFixed(2) + ')', ps, 0);
+  }
   // cut lines waiting to be made
   for (const b of W.bodies) for (const pl of b.plans) {
     g2w(b, pl.x1, pl.y1, _p); const x1 = _p[0] * z + ox, y1 = _p[1] * z + oy; g2w(b, pl.x2, pl.y2, _p); const x2 = _p[0] * z + ox, y2 = _p[1] * z + oy;
@@ -151,12 +184,21 @@ function render(dt) {
   }
 
   // pods
-  const zs = Math.max(1, z * 0.62);
+  const zs = Math.max(1, z * 0.62), tiny = z * 0.62 < 0.6;
   for (const p of W.pods) {
     const x = p.x * z + ox, y = p.y * z + oy + Math.sin(R.t * 2.4 + p.id) * 0.5 * z; if (x < -20 || y < -20 || x > bw + 20 || y > bh + 20) continue;
-    if (p.beam) {
+    if (tiny) {                                // from far off a pod is a bright speck
+      g.fillStyle = INK; g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4); g.fillStyle = ROLES[p.role].col; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+      if (p.beam) pixLine(g, x, y, p.bx * z + ox, p.by * z + oy, 1, p.beam === 2 ? '#7ee0f0' : '#ff9a7a');
+      continue;
+    }
+    if (p.beam === 2) {                        // a Scout looking a rock over
+      const x1 = p.bx * z + ox, y1 = p.by * z + oy, n = Math.max(3, Math.round(Math.hypot(x1 - x, y1 - y) / (thin * 3))), ph = Math.floor(R.t * 8) % 2;
+      g.fillStyle = '#7ee0f0'; for (let i = 0; i <= n; i++) if ((i + ph) % 2 === 0) g.fillRect(Math.round(x + (x1 - x) * i / n), Math.round(y + (y1 - y) * i / n), thin, thin);
+    } else if (p.beam) {
       const x1 = p.bx * z + ox, y1 = p.by * z + oy, fl = Math.floor(R.t * 30 + p.id) % 2;
-      pixLine(g, x + p.face * 5 * zs, y, x1, y1, thin, fl ? '#ff5a4a' : '#ff9a7a'); if (thin > 1) pixLine(g, x + p.face * 5 * zs, y, x1, y1, thin - 1, '#ffe9d8');
+      const drill = p.role === 'borer';         // a Borer's bit is steel, not light
+      pixLine(g, x + p.face * 5 * zs, y, x1, y1, drill ? thin + 1 : thin, drill ? (fl ? '#aab4c0' : '#6a7482') : fl ? '#ff5a4a' : '#ff9a7a'); if (thin > 1 || drill) pixLine(g, x + p.face * 5 * zs, y, x1, y1, Math.max(1, thin - 1), drill ? '#dfe6ee' : '#ffe9d8');
       hits.push([x1, y1, 0]);
       if (Math.random() < 0.35) part(p.bx, p.by, rand(-9, 9), rand(-9, 9), rand(0.15, 0.4), fl ? '#ffb090' : '#ffffff', false);
     }

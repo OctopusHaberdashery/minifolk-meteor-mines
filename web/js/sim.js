@@ -15,25 +15,46 @@ const PEBBLE_P = 0.25;       // chance a cut cell of plain rock leaves a pebble 
 const FRAG_MIN = 8;          // anything smaller than this falls apart into chunks
 const TUG_MIN = 30;          // a tug lets go of what is left below this
 const RUBBLE = 70;           // a spent scrap smaller than this soon falls to pebbles by itself
-const CHUNK_MAX = 1400, BODY_MAX = 26, HOVER = 7, CRUMBLE_V = 1.1, SPLIT_PUSH = 0.22;
+const CHUNK_MAX = 1400, BODY_MAX = 72, HOVER = 7, CRUMBLE_V = 1.1, SPLIT_PUSH = 0.22;
+const MAX_HITCH = 5;         // the most Tugs that can pull one rock
+const TOW_K = 6;             // tow speed is this times pull over weight: a big rock crawls behind one Tug
+const DEEP_MAX = 28;         // rocks turning in the deep belt at most
 
 // ---------------------------------------------------------------- what the workshop changes
 const upLvl = id => S.up[id] || 0;
 const cutPower = () => 2.2 * Math.pow(1.18, upLvl('lens'));
 const pokePower = () => 3.2 * Math.pow(1.2, upLvl('poker'));
-const podSpeed = role => (role === 'hauler' ? 26 : role === 'tug' ? 22 : 20) * Math.pow(1.1, upLvl('thrust'));
+const POD_SPEED = { cutter: 20, hauler: 26, tug: 22, scout: 34, borer: 16, popper: 24 };
+const podSpeed = role => POD_SPEED[role] * Math.pow(1.1, upLvl('thrust'));
 const basketSize = () => 8 + 3 * upLvl('basket');
 const scoopR = () => 9 * (1 + 0.2 * upLvl('scoop'));
 const magnetR = () => ST_R + 8 + 9 * upLvl('magnet');
 const crewCap = () => 3 + 2 * upLvl('bunk');
 const spawnEvery = () => 50 * Math.pow(0.9, upLvl('radio'));
 const tugPull = () => 260 * Math.pow(1.3, upLvl('winch'));
+const towSpeed = (b, tugs) => clamp(TOW_K * tugs * tugPull() / b.mass, 0.3, 4.5);
+const berths = () => 3 + upLvl('mast');
+const berthAng = k => -Math.PI / 2 + k * TAU / berths();
+const autoReach = () => WORK_R + 70 + 85 * upLvl('radio');       // how far an idle Tug goes for a rock nobody asked for
+const popReload = () => 45 * Math.pow(0.85, upLvl('pip'));
+const popRays = () => 3 + (upLvl('pip') >> 1);
+const deepWanted = () => Math.min(DEEP_MAX, Math.round(12 + S.lvl * 1.5));
+// How fast a tool gets through one cell, in cells a second. Hard Husk shrugs off ordinary laser upgrades: only
+// Piercing Prisms and a Borer's drill make a real dent in it.
+function cutRate(tool, v) {
+  if (v === HUSK) return tool === 'borer' ? 2 * Math.pow(1.25, upLvl('drill')) : (tool === 'poke' ? 0.2 : 0.14) * Math.pow(1.45, upLvl('pierce'));
+  return (tool === 'poke' ? pokePower() : tool === 'borer' ? 1.6 : cutPower()) / MATS[v].hard;
+}
 
 // ---------------------------------------------------------------- rocks
 function newBody(w, h, cells) {
   return { id: _bid++, w, h, cells, x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0, co: 1, si: 0, cx: undefined, cy: 0, n: 0, mass: 1, inertia: 1, r: 1,
-    ore: new Int32Array(NM), oreN: 0, surf: null, surfDirty: true, oreList: null, oreDirty: true, oreT: 0, pix: true, plans: [], tug: null, cut: 0,
-    needSplit: false, needProps: false, splitT: 0, propT: 0, dead: false, free: 0, rub: 0, cv: null };
+    ore: new Int32Array(NM), oreN: 0, surf: null, surfDirty: true, oreList: null, oreDirty: true, oreT: 0, pix: true, plans: [], cut: 0,
+    needSplit: false, needProps: false, splitT: 0, propT: 0, dead: false, free: 0, rub: 0, cv: null,
+    // tugs: the Tugs hitched or on their way. held: how many are pulling. want: how many the player asked for.
+    // moored: tied up at a berth by the station. deep: turning with the deep belt. seen: somebody has had a proper look inside.
+    name: '', tugs: [], held: 0, want: 0, moored: false, berth: -1, rel: 0, deep: false, orbit: 0, seen: true, scan: 0, scout: 0, scoutT: 0,
+    pop: false, popped: 0, popper: 0, popT: 0, fuse: 0 };
 }
 // grid position <-> place in the belt
 function g2w(b, gx, gy, out) { const lx = gx - b.cx, ly = gy - b.cy; out[0] = b.x + lx * b.co - ly * b.si; out[1] = b.y + lx * b.si + ly * b.co; }
@@ -48,7 +69,7 @@ function bodyProps(b) {
   const c = b.cells, w = b.w, h = b.h, ore = b.ore; ore.fill(0);
   let n = 0, sx = 0, sy = 0;
   for (let j = 0, idx = 0; j < h; j++) for (let i = 0; i < w; i++, idx++) { const v = c[idx]; if (v) { n++; sx += i; sy += j; ore[v]++; } }
-  b.n = n; b.oreN = n - ore[1]; b.needProps = false;
+  b.n = n; b.oreN = n - ore[1] - ore[HUSK]; b.needProps = false;
   if (!n) return;
   const cx = sx / n + 0.5, cy = sy / n + 0.5;
   if (b.cx !== undefined) {
@@ -70,7 +91,7 @@ function surface(b) {
 function oreCells(b) {
   if (b.oreList && (!b.oreDirty || b.oreT > W.t)) return b.oreList;
   const out = [], c = b.cells;
-  for (let idx = 0, N = c.length; idx < N; idx++) if (c[idx] > 1) out.push(idx);
+  for (let idx = 0, N = c.length; idx < N; idx++) if (isOre(c[idx])) out.push(idx);
   b.oreList = out; b.oreDirty = false; b.oreT = W.t + 0.8; return out;
 }
 // the first solid cell along a line through a rock's grid
@@ -118,7 +139,9 @@ function labelComps(b) {
   return comps;
 }
 
-function genRock(r, lvl) {
+// o.rich: how thick the veins run (1 is usual). o.husk: how many cells of Hard Husk wrap it (0 for none).
+function genRock(r, lvl, o) {
+  const rich = o && o.rich || 1, husk = o && o.husk || 0;
   const d = Math.ceil(r * 2.5) + 4, w = d, h = d, c = new Uint8Array(w * h), mx = w / 2, my = h / 2;
   const waves = []; for (let i = 0; i < 5; i++) waves.push([i + 2, rand(0, TAU), rand(0.03, 0.12) / (1 + i * 0.35)]);
   const sq = rand(0.78, 1), tilt = rand(0, TAU), ct = Math.cos(tilt), st = Math.sin(tilt);
@@ -135,10 +158,10 @@ function genRock(r, lvl) {
         if ((i + 0.5 - qx) * (i + 0.5 - qx) + (j + 0.5 - qy) * (j + 0.5 - qy) < cr * cr) c[j * w + i] = 0;
   }
   // veins of ore: the newest find is the commonest, and sits deepest
-  const ores = []; for (let k = 2; k < NM; k++) if (MATS[k].lvl <= lvl) ores.push(k);
+  const ores = []; for (let k = 2; k < NM; k++) if (k !== HUSK && MATS[k].lvl <= lvl) ores.push(k);
   const wts = ores.map((k, n) => { const age = ores.length - 1 - n; return age === 0 ? 5 : age === 1 ? 4 : age === 2 ? 2 : 1; });
   const tot = wts.reduce((a, v) => a + v, 0);
-  for (let nv = Math.max(2, Math.round(r * r / 85 * rand(0.8, 1.25))); nv > 0 && ores.length; nv--) {
+  for (let nv = Math.max(2, Math.round(r * r / 85 * rand(0.8, 1.25) * rich)); nv > 0 && ores.length; nv--) {
     let pk = Math.random() * tot, n = 0; while (n < ores.length - 1 && pk >= wts[n]) { pk -= wts[n]; n++; }
     const k = ores[n], deep = n === ores.length - 1 && ores.length > 1;
     let x = mx, y = my, tries = 0;
@@ -156,23 +179,53 @@ function genRock(r, lvl) {
   // a crater can cut a sliver clean off: keep the main lump only
   const comps = labelComps(b);
   if (comps.length > 1) { let big = comps[0]; for (const cp of comps) if (cp.n > big.n) big = cp; for (let s = 0; s < w * h; s++) if (c[s] && _lab[s] !== big.id) c[s] = 0; }
+  // the husk: every cell that touches open space turns to husk, then every cell that touches those, and so on inwards
+  const rim = [];
+  for (let t = 0; t < husk; t++) {
+    rim.length = 0;
+    for (let j = 0, idx = 0; j < h; j++) for (let i = 0; i < w; i++, idx++) {
+      if (!c[idx] || c[idx] === HUSK) continue;
+      const l = i > 0 ? c[idx - 1] : 0, rt = i < w - 1 ? c[idx + 1] : 0, u = j > 0 ? c[idx - w] : 0, dn = j < h - 1 ? c[idx + w] : 0;
+      if (!l || !rt || !u || !dn || l === HUSK || rt === HUSK || u === HUSK || dn === HUSK) rim.push(idx);
+    }
+    for (const idx of rim) c[idx] = HUSK;
+  }
   bodyProps(b);
   return b;
 }
-const rockRadius = () => clamp(13 + S.lvl * 2.2 + rand(-2, 3), 12, 42);
-// near: set down gently beside the station (the very first rock). Otherwise it drifts in from the edge on a path that passes the station by.
-function spawnRock(near, ang) {
-  const b = genRock(rockRadius(), S.lvl), an = ang === undefined ? rand(0, TAU) : ang;
-  if (near) { const d = ST_R + 30 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d; b.va = rand(0.02, 0.05) * (Math.random() < 0.5 ? -1 : 1); }
+function addRock(b) {
+  const used = {}; for (const o of W.bodies) used[o.name] = 1;
+  const free = ROCK_NAMES.filter(n => !used[n]); b.name = free.length ? pick(free) : pick(ROCK_NAMES);
+  b.a = rand(0, TAU); b.co = Math.cos(b.a); b.si = Math.sin(b.a);
+  W.bodies.push(b); return b;
+}
+// near: tied up at a berth beside the station (the very first rock). Otherwise a drifter: a small rock that wanders
+// in from just outside the yard on a path that passes the station by.
+function spawnRock(near, berth) {
+  const b = genRock(clamp(12 + S.lvl * 0.9 + rand(-1, 3), 12, 24), S.lvl);
+  if (near) { const an = berthAng(berth || 0), d = ST_R + 34 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d; b.va = rand(0.02, 0.05) * (Math.random() < 0.5 ? -1 : 1); b.moored = true; b.berth = berth || 0; }
   else {
-    const d = FIELD_R + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d;
+    const an = rand(0, TAU), d = WORK_R + 80 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d;
     const side = Math.random() < 0.5 ? -1 : 1, off = rand(ST_R + b.r + 25, ST_R + b.r + 110), ax = -Math.sin(an) * off * side, ay = Math.cos(an) * off * side;
     const dx = ax - b.x, dy = ay - b.y, dl = Math.hypot(dx, dy) || 1, sp = rand(1.1, 1.7);
     b.vx = dx / dl * sp; b.vy = dy / dl * sp; b.va = rand(-0.07, 0.07);
   }
-  b.a = rand(0, TAU); b.co = Math.cos(b.a); b.si = Math.sin(b.a);
-  W.bodies.push(b);
-  return b;
+  return addRock(b);
+}
+// A rock for the deep belt. The farther out its orbit, the bigger and richer it is, and (from the level husks turn up)
+// the likelier it is to be wrapped in Hard Husk. edge: it starts beyond the rim and settles in to its orbit.
+function spawnDeep(edge) {
+  const lvl = S.lvl, far = FIELD_R - 60, orbit = lerp(DEEP_IN, far, Math.pow(Math.random(), 0.8)), t = (orbit - DEEP_IN) / (far - DEEP_IN);
+  const r = clamp(13 + t * 12 + lvl * (0.8 + 2.4 * t) + rand(-2, 4), 12, 58);
+  const husked = lvl >= HUSK_LVL && Math.random() < clamp(0.1 + t * 0.55 + (lvl - HUSK_LVL) * 0.05, 0, 0.85);
+  const b = genRock(r, lvl, { rich: 1 + t * 0.7 + (husked ? 0.6 : 0), husk: husked ? clamp(Math.round(1.5 + t * 2 + (lvl - HUSK_LVL) * 0.25 + rand(-0.5, 0.5)), 2, 5) : 0 });
+  b.deep = true; b.orbit = orbit; b.seen = false; b.va = rand(-0.03, 0.03);
+  for (let tries = 0; tries < 14; tries++) {
+    const an = rand(0, TAU), d = edge ? FIELD_R + 40 + b.r : orbit; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d;
+    if (!W.bodies.some(o => Math.hypot(o.x - b.x, o.y - b.y) < o.r + b.r + 14)) break;
+  }
+  const d = Math.hypot(b.x, b.y) || 1; b.vx = -b.y / d * 0.3 - (edge ? b.x / d * 0.6 : 0); b.vy = b.x / d * 0.3 - (edge ? b.y / d * 0.6 : 0);
+  return addRock(b);
 }
 
 // ---------------------------------------------------------------- breaking rock
@@ -194,15 +247,15 @@ function ringGroups(b, i, j) {
 }
 function spawnChunk(x, y, vx, vy, k) {
   if (W.chunks.length >= CHUNK_MAX) { W.chunks.shift(); S.lost++; }
-  W.chunks.push({ x, y, vx, vy, k, age: 0, claim: 0, claimT: 0, dead: false });
+  W.chunks.push({ x, y, vx, vy, k, age: 0, far: 0, claim: 0, claimT: 0, dead: false });
 }
 // cut one cell out of a rock. kx,ky: which way the chunk is kicked
 function removeCell(b, i, j, kx, ky) {
   const idx = j * b.w + i, v = b.cells[idx]; if (!v) return 0;
-  b.cells[idx] = 0; b.n--; b.ore[v]--; if (v > 1) b.oreN--;
+  b.cells[idx] = 0; b.n--; b.ore[v]--; if (isOre(v)) b.oreN--;
   b.pix = true; b.surfDirty = true; b.oreDirty = true; b.needProps = true;
   g2w(b, i + 0.5, j + 0.5, _p); const wx = _p[0], wy = _p[1], rx = wx - b.x, ry = wy - b.y, pvx = b.vx - b.va * ry, pvy = b.vy + b.va * rx;
-  if (v > 1 || Math.random() < PEBBLE_P) spawnChunk(wx, wy, pvx + kx + rand(-0.5, 0.5), pvy + ky + rand(-0.5, 0.5), v);
+  if (isOre(v) || (v === 1 && Math.random() < PEBBLE_P)) spawnChunk(wx, wy, pvx + kx + rand(-0.5, 0.5), pvy + ky + rand(-0.5, 0.5), v);
   EV.push({ t: 'cell', x: wx, y: wy, k: v });
   if (ringGroups(b, i, j) > 1) b.needSplit = true;
   return v;
@@ -228,7 +281,7 @@ function splitBody(b) {
       for (let j = cp.j0; j <= cp.j1; j++) for (let i = cp.i0; i <= cp.i1; i++) if (_lab[j * w + i] === cp.id) {
         const idx = j * w + i, v = c[idx]; c[idx] = 0;
         g2w(b, i + 0.5, j + 0.5, _p); const rx = _p[0] - b.x, ry = _p[1] - b.y;
-        if (v > 1 || Math.random() < PEBBLE_P) spawnChunk(_p[0], _p[1], b.vx - b.va * ry + rand(-0.4, 0.4), b.vy + b.va * rx + rand(-0.4, 0.4), v);
+        if (isOre(v) || (v === 1 && Math.random() < PEBBLE_P)) spawnChunk(_p[0], _p[1], b.vx - b.va * ry + rand(-0.4, 0.4), b.vy + b.va * rx + rand(-0.4, 0.4), v);
         EV.push({ t: 'cell', x: _p[0], y: _p[1], k: v });
       }
       continue;
@@ -240,7 +293,8 @@ function splitBody(b) {
     const rx = nb.x - b.x, ry = nb.y - b.y, d = Math.hypot(rx, ry) || 1;
     nb.vx = b.vx - b.va * ry + rx / d * SPLIT_PUSH; nb.vy = b.vy + b.va * rx + ry / d * SPLIT_PUSH; nb.va = b.va + rand(-0.02, 0.02);
     for (const pl of b.plans) nb.plans.push({ x1: pl.x1 - cp.i0, y1: pl.y1 - cp.j0, x2: pl.x2 - cp.i0, y2: pl.y2 - cp.j0 });
-    W.bodies.push(nb); S.splits++;
+    nb.seen = b.seen; nb.popped = b.popped;
+    addRock(nb); nb.a = b.a; nb.co = b.co; nb.si = b.si; S.splits++;
     EV.push({ t: 'split', x: nb.x, y: nb.y, n: cp.n });
   }
   b.pix = true; b.surfDirty = true; b.oreDirty = true;
@@ -304,10 +358,11 @@ function pokeTick(dt) {
   POKE.hit = false; if (!POKE.on) return;
   const d = Math.hypot(POKE.x, POKE.y); if (d < ST_R + 2) { POKE.hx = POKE.x; POKE.hy = POKE.y; return; }
   const ux = POKE.x / d, uy = POKE.y / d;
-  POKE.w += pokePower() * dt;
+  POKE.w += dt;
+  const reach = Math.min(d + 2, POKE_R), ex0 = ux * Math.min(d, POKE_R), ey0 = uy * Math.min(d, POKE_R);
   for (let guard = 0; guard < 4; guard++) {
     let hb = null, hi = 0, hj = 0, hs = 0;
-    for (let s = ST_R; s <= d + 2 && !hb; s += 0.7) {
+    for (let s = ST_R; s <= reach && !hb; s += 0.7) {
       const wx = ux * s, wy = uy * s;
       for (const b of W.bodies) {
         const ex = wx - b.x, ey = wy - b.y; if (ex * ex + ey * ey > b.r * b.r) continue;
@@ -315,16 +370,16 @@ function pokeTick(dt) {
         if (i >= 0 && j >= 0 && i < b.w && j < b.h && b.cells[j * b.w + i]) { hb = b; hi = i; hj = j; hs = s; break; }
       }
     }
-    if (!hb) { POKE.hx = POKE.x; POKE.hy = POKE.y; POKE.w = Math.min(POKE.w, 1); return; }
+    if (!hb) { POKE.hx = ex0; POKE.hy = ey0; POKE.w = Math.min(POKE.w, 0.3); return; }
     POKE.hit = true; POKE.hx = ux * hs; POKE.hy = uy * hs;
-    const hard = MATS[hb.cells[hj * hb.w + hi]].hard; if (POKE.w < hard) return;
-    POKE.w -= hard; removeCell(hb, hi, hj, -ux * 2.6, -uy * 2.6); S.poked++;
+    const v = hb.cells[hj * hb.w + hi], need = 1 / cutRate('poke', v); POKE.husk = v === HUSK; if (POKE.w < need) return;
+    POKE.w -= need; removeCell(hb, hi, hj, -ux * 2.6, -uy * 2.6); S.poked++;
   }
 }
 
 // ---------------------------------------------------------------- loose chunks
 function chunkTick(dt) {
-  const cs = W.chunks, mr = magnetR(), mr2 = mr * mr, drag = 1 - 0.04 * dt, lim = (FIELD_R + 50) * (FIELD_R + 50), bodies = W.bodies;
+  const cs = W.chunks, mr = magnetR(), mr2 = mr * mr, drag = 1 - 0.04 * dt, lim = (FIELD_R + 50) * (FIELD_R + 50), far2 = (WORK_R + 40) * (WORK_R + 40), bodies = W.bodies;
   let dead = 0;
   for (let n = 0; n < cs.length; n++) {
     const ch = cs[n]; if (ch.dead) { dead++; continue; }
@@ -335,6 +390,7 @@ function chunkTick(dt) {
       if (d < ST_R + 1.5) { ch.dead = true; dead++; collect(ch.k, ch.x, ch.y); continue; }
       const pull = 16 * dt, damp = 1 - 1.5 * dt; ch.vx = ch.vx * damp - ch.x / d * pull; ch.vy = ch.vy * damp - ch.y / d * pull;
     } else if (d2 > lim) { ch.dead = true; dead++; S.lost++; continue; }
+    else if (d2 > far2) { ch.far += dt; if (ch.far > 150) { ch.dead = true; dead++; S.lost++; continue; } }   // nobody comes this far out for one chunk
     const ox = ch.x, oy = ch.y; ch.x += ch.vx * dt; ch.y += ch.vy * dt;
     for (let m = 0; m < bodies.length; m++) {
       const b = bodies[m], ex = ch.x - b.x, ey = ch.y - b.y; if (ex * ex + ey * ey > b.r * b.r) continue;
@@ -353,7 +409,7 @@ function chunkTick(dt) {
 function newPod(c) {
   const a = rand(0, TAU);
   return { c, id: c.id, role: c.role, x: Math.cos(a) * (ST_R + 6), y: Math.sin(a) * (ST_R + 6), vx: 0, vy: 0, face: 1, dock: c.id * 2.4, st: 'idle', t: rand(0, 0.4), rt: 0,
-    b: null, job: null, beam: 0, bx: 0, by: 0, work: 0, hold: [], ch: null, un: 0, la: 0, lr: 0, lt: 0, rel: 0, thr: 0 };
+    b: null, job: null, beam: 0, bx: 0, by: 0, work: 0, hold: [], ch: null, un: 0, la: 0, lr: 0, lt: 0, thr: 0, slot: 0, auto: false, cd: 0, fuse: 0 };
 }
 function makePods() {
   const have = {}; for (const p of W.pods) have[p.id] = p;
@@ -397,7 +453,8 @@ function pickRock(p) {
     let s = -Math.hypot(b.x - p.x, b.y - p.y) * 0.4 - d0 * 0.2 - b.cut * 40 * 150 / (b.n + 150);
     if (b.plans.length) s += 500;
     if (b.oreN > 0) s += 200 + Math.min(100, b.oreN * 0.2); else s -= 100;
-    if (b.tug) s += 60;
+    if (p.role === 'borer') s += b.ore[HUSK] > 0 ? 400 : -150;
+    if (b.moored || b.held) s += 60;
     if (b === p.b) s += 30;
     if (s > bs) { bs = s; best = b; }
   }
@@ -417,13 +474,27 @@ function findJob(p, b) {
     b.plans.splice(n, 1);
   }
   let gx = 0, gy = 0, found = false;
-  const ol = oreCells(b);
+  const husked = b.ore[HUSK] > 0;
+  if (husked && p.role === 'borer') {                    // a Borer goes for the husk itself: whatever bit of it is nearest, so it peels
+    const sf = surface(b); let bd = 1e9;                 // the rock from wherever it first bit in, like an orange
+    for (let n = Math.min(60, sf.length); n > 0; n--) {
+      const idx = sf[(Math.random() * sf.length) | 0]; if (b.cells[idx] !== HUSK) continue;
+      const i = idx % b.w, j = (idx / b.w) | 0; g2w(b, i + 0.5, j + 0.5, _p);
+      const dd = (p.x - _p[0]) * (p.x - _p[0]) + (p.y - _p[1]) * (p.y - _p[1]); if (dd < bd) { bd = dd; gx = i + 0.5; gy = j + 0.5; found = true; }
+    }
+  }
+  const ol = found ? [] : oreCells(b);
   if (ol.length) {                                       // otherwise the nearest ore, straight in from outside
     let bd = 1e9;
     for (let n = Math.min(24, ol.length); n > 0; n--) {
-      const idx = ol[(Math.random() * ol.length) | 0]; if (b.cells[idx] < 2) continue;
+      const idx = ol[(Math.random() * ol.length) | 0]; if (!isOre(b.cells[idx])) continue;
       const i = idx % b.w, j = (idx / b.w) | 0; g2w(b, i + 0.5, j + 0.5, _p);
-      const dd = (p.x - _p[0]) * (p.x - _p[0]) + (p.y - _p[1]) * (p.y - _p[1]); if (dd < bd) { bd = dd; gx = i + 0.5; gy = j + 0.5; found = true; }
+      let dd = (p.x - _p[0]) * (p.x - _p[0]) + (p.y - _p[1]) * (p.y - _p[1]);
+      if (husked) {                                      // ore with husk still in the way comes last
+        const ex = i + 0.5 - b.cx, ey = j + 0.5 - b.cy, el = Math.hypot(ex, ey), R1 = b.r + 2;
+        if (el > 0.5 && rayGrid(b, b.cx + ex / el * R1, b.cy + ey / el * R1, -ex / el, -ey / el, R1) && _hit.v === HUSK) dd += 1e7;
+      }
+      if (dd < bd) { bd = dd; gx = i + 0.5; gy = j + 0.5; found = true; }
     }
   }
   if (!found) { const sf = surface(b); if (!sf.length) return null; const idx = sf[(Math.random() * sf.length) | 0]; gx = idx % b.w + 0.5; gy = ((idx / b.w) | 0) + 0.5; }
@@ -448,8 +519,16 @@ function cutterTick(p, dt) {
   if ((tx - p.x) * (tx - p.x) + (ty - p.y) * (ty - p.y) < 20) {
     g2w(b, hi + 0.5, hj + 0.5, _p); const cx = _p[0], cy = _p[1];
     p.beam = 1; p.bx = cx; p.by = cy; p.face = cx > p.x ? 1 : -1;
-    p.work += cutPower() * dt; const hard = MATS[hv].hard;
-    if (p.work >= hard) { p.work -= hard; const kx = p.x - cx, ky = p.y - cy, kl = Math.hypot(kx, ky) || 1; removeCell(b, hi, hj, kx / kl * 1.3, ky / kl * 1.3); p.c.n++; }
+    p.work = Math.min(2, p.work + cutRate(p.role, hv) * dt); p.husk = hv === HUSK;
+    if (p.work >= 1) {
+      p.work -= 1; const kx = p.x - cx, ky = p.y - cy, kl = Math.hypot(kx, ky) || 1; removeCell(b, hi, hj, kx / kl * 1.3, ky / kl * 1.3); if (p.role !== 'borer' || hv === HUSK) p.c.n++;
+      if (p.role === 'borer' && hv === HUSK) {            // a drill bit is wide: it takes the husk all round where it bites
+        for (let j = Math.max(0, hj - 2); j <= Math.min(b.h - 1, hj + 2); j++) for (let i = Math.max(0, hi - 2); i <= Math.min(b.w - 1, hi + 2); i++)
+          if (b.cells[j * b.w + i] === HUSK && (i - hi) * (i - hi) + (j - hj) * (j - hj) <= 3) { removeCell(b, i, j, kx / kl, ky / kl); p.c.n++; }
+        p.t = Math.min(p.t, 0.4);                         // and move straight on to the next bit
+      }
+    }
+    if (p.role === 'borer' && hv !== HUSK && b.ore[HUSK] > 0) p.t = Math.min(p.t, 0.3);   // through: leave the ore to the Cutters
   }
 }
 
@@ -493,57 +572,173 @@ function haulerTick(p, dt) {
   scoop(p, dt, cap);
 }
 
+// ---- towing and mooring
+function freeBerth() {
+  const used = []; for (const b of W.bodies) if (b.berth >= 0) used[b.berth] = 1;
+  for (let k = 0, n = berths(); k < n; k++) if (!used[k]) return k;
+  return -1;
+}
+// push a rock towards its berth: in to the mooring ring on the side it is already on, then round the ring to its own
+// spot, never across the station. pull: how hard. vmax: how fast it may go.
+function steerRock(b, pull, vmax, dt) {
+  const ang = berthAng(b.berth), pr = ST_R + 34 + b.r, ba = Math.atan2(b.y, b.x); let da = ang - ba; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+  const ta = ba + clamp(da, -0.7, 0.7), px = Math.cos(ta) * pr, py = Math.sin(ta) * pr;
+  let wx = (px - b.x) * 0.12, wy = (py - b.y) * 0.12; const wl = Math.hypot(wx, wy); if (wl > vmax) { wx *= vmax / wl; wy *= vmax / wl; }
+  const dvx = wx - b.vx, dvy = wy - b.vy, dl = Math.hypot(dvx, dvy), amax = pull / b.mass * dt;
+  if (dl > 1e-4) { const f = Math.min(dl, amax) / dl; b.vx += dvx * f; b.vy += dvy * f; }
+  const tv = 0.03 * (b.va < 0 ? -1 : 1), lim = pull * b.r / b.inertia * dt; b.va += clamp(tv - b.va, -lim, lim);
+}
+function berthDist(b) { const ang = berthAng(b.berth), pr = ST_R + 34 + b.r; return Math.hypot(b.x - Math.cos(ang) * pr, b.y - Math.sin(ang) * pr); }
+// let a moored rock go. It is shoved clear, and if there is still ore in it, it settles back into the deep belt.
+function castOff(b) {
+  const d = Math.hypot(b.x, b.y) || 1;
+  b.moored = false; b.berth = -1; b.want = 0; b.rel = 0; b.free = W.t + 120; b.vx += b.x / d * 1.6; b.vy += b.y / d * 1.6;
+  if (b.oreN >= 40) { b.deep = true; b.orbit = DEEP_IN + rand(0, 200); }
+}
+// ask for n Tugs on a rock (0 calls them off)
+function setWant(b, n) {
+  n = clamp(n, 0, MAX_HITCH); if (b.moored || b.n < TUG_MIN) n = 0;
+  b.want = n;
+  if (!n) { b.free = W.t + 120; for (const p of b.tugs) p.auto = false; }
+}
 function pickTow(p) {
-  let best = null, bs = 0;
+  let best = null, bs = -1e9; const fb = freeBerth(), ar = autoReach(), ar2 = ar * ar;
   for (const b of W.bodies) {
-    if (b.tug || b.dead || b.n < 60 || b.free > W.t || b.x * b.x + b.y * b.y > FIELD_R * FIELD_R) continue;
-    if (!b.oreN && !b.plans.length) continue;
-    const s = b.oreN + (b.plans.length ? 50 : 0) + 20 - Math.hypot(b.x - p.x, b.y - p.y) * 0.05;
+    if (b.dead || b.moored || b.n < TUG_MIN) continue;
+    if (b.berth < 0 && fb < 0) continue;                 // nowhere to put it
+    const dist = Math.hypot(b.x - p.x, b.y - p.y); let s;
+    if (b.want > 0) { if (b.tugs.length >= b.want) continue; s = 1e5 - dist; }   // rocks the player picked out come first
+    else {
+      if (b.tugs.length || b.n < 60 || !b.seen || b.free > W.t || b.x * b.x + b.y * b.y > ar2 || (!b.oreN && !b.plans.length)) continue;
+      s = b.oreN + (b.plans.length ? 50 : 0) + 20 - dist * 0.3;
+    }
     if (s > bs) { bs = s; best = b; }
   }
+  if (best) { if (best.berth < 0) best.berth = fb; p.slot = best.tugs.length; best.tugs.push(p); }
   return best;
 }
-function tugTick(p, dt, ang) {
+function tugTick(p, dt) {
   let b = p.b; p.thr = 0;
-  if (b && (b.dead || b.n < TUG_MIN || b.tug !== p)) { if (b.tug === p) b.tug = null; b = p.b = null; p.st = 'idle'; }
+  if (b && (b.dead || b.moored || b.n < TUG_MIN || (b.want > 0 ? p.slot >= b.want : !p.auto))) { b = p.b = null; p.st = 'idle'; }
   if (!b) {
     p.t -= dt;
-    if (p.t <= 0) { p.t = 0.7; b = pickTow(p); if (b) { p.b = b; b.tug = p; p.st = 'go'; } }
+    if (p.t <= 0) { p.t = 0.7; b = pickTow(p); if (b) { p.b = b; p.auto = !b.want; p.st = 'go'; } }
     if (!b) { podIdle(p, dt); return; }
   }
-  if (p.st === 'go') {                         // fly out and take hold of its near side
-    const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
-    podFly(p, b.x + dx / d * (b.r + 1), b.y + dy / d * (b.r + 1), dt, b);
-    if (d < b.r + 5) { p.st = 'hold'; p.la = Math.atan2(dy, dx) - b.a; p.lt = 0; p.c.n++; EV.push({ t: 'latch', x: p.x, y: p.y }); }
+  if (p.st === 'go') {                         // fly out and hitch on, on the side facing home, each Tug in its own place
+    const k = Math.max(1, b.want), ha = Math.atan2(-b.y, -b.x) + (p.slot - (k - 1) / 2) * 0.5, tx = b.x + Math.cos(ha) * (b.r + 1), ty = b.y + Math.sin(ha) * (b.r + 1);
+    podFly(p, tx, ty, dt, b);
+    if ((tx - p.x) * (tx - p.x) + (ty - p.y) * (ty - p.y) < 30) { p.st = 'hold'; p.la = ha - b.a; p.lt = 0; p.c.n++; EV.push({ t: 'latch', x: p.x, y: p.y }); }
     return;
   }
-  // holding: ride on the rock, haul it to a parking spot and steady its spin
+  // hitched: ride on the rock. The pulling is done once for the whole rock, in towTick.
   p.lt -= dt;
   if (p.lt <= 0) { p.lt = 2; const ux = Math.cos(p.la), uy = Math.sin(p.la), R0 = b.r + 2; p.lr = rayGrid(b, b.cx + ux * R0, b.cy + uy * R0, -ux, -uy, R0) ? R0 - _hit.s + 3 : 3; }
   const a = p.la + b.a; p.x = b.x + Math.cos(a) * p.lr; p.y = b.y + Math.sin(a) * p.lr; p.vx = b.vx; p.vy = b.vy; p.face = Math.cos(a) > 0 ? -1 : 1;
-  // bring it in to parking distance on the side it is already on, then walk it round the ring to its own spot: never across the station
-  const pr = ST_R + 34 + b.r, ba = Math.atan2(b.y, b.x); let da = ang - ba; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
-  const ta = ba + clamp(da, -0.7, 0.7), px = Math.cos(ta) * pr, py = Math.sin(ta) * pr;
-  let wx = (px - b.x) * 0.12, wy = (py - b.y) * 0.12; const wl = Math.hypot(wx, wy); if (wl > 3.5) { wx *= 3.5 / wl; wy *= 3.5 / wl; }
-  const dvx = wx - b.vx, dvy = wy - b.vy, dl = Math.hypot(dvx, dvy), amax = tugPull() / b.mass * dt;
-  if (dl > 1e-4) { const f = Math.min(dl, amax) / dl; b.vx += dvx * f; b.vy += dvy * f; p.thr = Math.min(1, dl * 2); }
-  const tv = 0.03 * (b.va < 0 ? -1 : 1), lim = tugPull() * b.r / b.inertia * dt; b.va += clamp(tv - b.va, -lim, lim);
-  // a spent rock is bowled off as soon as a better one is drifting by
-  if (b.oreN === 0 && !b.plans.length) {
-    p.rel += dt;
-    if (p.rel > 4 && W.bodies.some(o => !o.tug && !o.dead && o.oreN > 10 && o.n >= 60 && o.x * o.x + o.y * o.y < FIELD_R * FIELD_R)) {
-      const d = Math.hypot(b.x, b.y) || 1; b.vx += b.x / d * 2.2; b.vy += b.y / d * 2.2; b.tug = null; b.free = W.t + 90; p.b = null; p.st = 'idle'; p.rel = 0;
-    }
-  } else p.rel = 0;
+  b.held++; p.thr = 0.7;
 }
-function podTick(dt) {
-  for (const b of W.bodies) b.cut = 0;
-  let nt = 0, ti = 0; for (const p of W.pods) if (p.role === 'tug') nt++;
-  for (const p of W.pods) {
-    if (p.role === 'cutter') cutterTick(p, dt);
-    else if (p.role === 'hauler') haulerTick(p, dt);
-    else tugTick(p, dt, -Math.PI / 2 + (ti++) * TAU / nt);
+// every rock with Tugs pulling: the more Tugs for its weight, the faster it comes
+function towTick(dt) {
+  for (const b of W.bodies) {
+    if (b.held && !b.moored && b.berth >= 0) {
+      b.deep = false;
+      steerRock(b, b.held * tugPull(), towSpeed(b, b.held), dt);
+      if (berthDist(b) < 6 && Math.hypot(b.vx, b.vy) < 0.8) { b.moored = true; b.want = 0; b.seen = true; b.pix = true; b.rel = 0; S.moors = (S.moors || 0) + 1; EV.push({ t: 'moor', x: b.x, y: b.y, name: b.name }); }
+    }
+    if (!b.moored && b.berth >= 0 && !b.tugs.length && !b.want) b.berth = -1;      // nobody is bringing it after all
   }
+}
+
+// ---- scouts: out to the nearest rock nobody has looked at, and dust it off
+function scoutTick(p, dt) {
+  p.beam = 0; let b = p.b;
+  if (b && (b.dead || b.seen)) b = p.b = null;
+  if (!b) {
+    p.t -= dt;
+    if (p.t <= 0) {
+      p.t = 1; let bd = 1e18;
+      for (const o of W.bodies) {
+        if (o.dead || o.seen || (o.scout && o.scout !== p.id && o.scoutT > W.t)) continue;
+        const d = (o.x - p.x) * (o.x - p.x) + (o.y - p.y) * (o.y - p.y) - (o.want ? 1e9 : 0); if (d < bd) { bd = d; b = o; }
+      }
+      p.b = b;
+    }
+    if (!b) { podIdle(p, dt); return; }
+  }
+  b.scout = p.id; b.scoutT = W.t + 2;
+  const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
+  podFly(p, b.x + dx / d * (b.r + 8), b.y + dy / d * (b.r + 8), dt, b);
+  if (d < b.r + 14) {
+    p.beam = 2; p.bx = b.x; p.by = b.y; p.face = b.x > p.x ? 1 : -1; b.scan += dt;
+    if (b.scan >= 5) { b.seen = true; b.pix = true; p.c.n++; p.b = null; p.t = 0; EV.push({ t: 'seen', x: b.x, y: b.y, name: b.name }); }
+  }
+}
+
+// ---- poppers: set a Pop Pip on a rock, back off, and it cracks into pieces along a few jagged lines
+function popRock(b) {
+  const rays = popRays(), a0 = rand(0, TAU), ox = b.cx + rand(-0.12, 0.12) * b.r, oy = b.cy + rand(-0.12, 0.12) * b.r, w = b.w, h = b.h;
+  g2w(b, ox, oy, _q); const wx = _q[0], wy = _q[1];
+  for (let n = 0; n < rays; n++) {
+    let a = a0 + n * TAU / rays + rand(-0.3, 0.3), x = ox, y = oy;
+    for (let s = b.r * 1.25; s > 0; s--) {
+      a += rand(-0.14, 0.14); x += Math.cos(a); y += Math.sin(a);
+      for (let j = Math.max(0, Math.floor(y - 1.1)); j <= Math.min(h - 1, Math.floor(y + 1.1)); j++)
+        for (let i = Math.max(0, Math.floor(x - 1.1)); i <= Math.min(w - 1, Math.floor(x + 1.1)); i++)
+          if (b.cells[j * w + i] && (i + 0.5 - x) * (i + 0.5 - x) + (j + 0.5 - y) * (j + 0.5 - y) <= 1.3) removeCell(b, i, j, rand(-0.6, 0.6), rand(-0.6, 0.6));
+    }
+  }
+  crumbleAt(b, wx, wy, 2.6);
+  b.popped++; b.pop = false; b.fuse = 0;
+  EV.push({ t: 'pop', x: wx, y: wy, r: b.r });
+  splitBody(b);
+  const reach = b.r * 1.7;
+  for (const o of W.bodies) {                   // every piece is shoved away from the bang, light ones hardest
+    const dx = o.x - wx, dy = o.y - wy, d = Math.hypot(dx, dy) || 1; if (d > reach + o.r) continue;
+    const k = 0.7 * Math.min(1.6, Math.sqrt(500 / o.mass)) * (o.moored ? 0.4 : 1);
+    o.vx += dx / d * k; o.vy += dy / d * k; o.va += rand(-0.04, 0.04);
+  }
+  for (const ch of W.chunks) { const dx = ch.x - wx, dy = ch.y - wy, d2 = dx * dx + dy * dy; if (d2 < reach * reach) { const d = Math.sqrt(d2) || 1, k = rand(0.5, 3); ch.vx += dx / d * k; ch.vy += dy / d * k; } }
+}
+function popperTick(p, dt) {
+  p.cd -= dt; let b = p.b;
+  if (b && (b.dead || b.n < 60)) { b = p.b = null; p.st = 'idle'; }
+  if (!b) {
+    p.t -= dt;
+    if (p.cd <= 0 && p.t <= 0 && W.bodies.length < BODY_MAX - 10) {
+      p.t = 1; let bd = 1e18;
+      for (const o of W.bodies) {
+        if (o.dead || o.n < 120 || (o.popper && o.popper !== p.id && o.popT > W.t)) continue;
+        // without being asked, a Popper only cracks husked rocks that are safely moored, and only the once
+        if (!o.pop && !(o.moored && !o.popped && o.ore[HUSK] > 60 && o.oreN > 0)) continue;
+        const d = (o.x - p.x) * (o.x - p.x) + (o.y - p.y) * (o.y - p.y) - (o.pop ? 1e12 : 0); if (d < bd) { bd = d; b = o; }
+      }
+      if (b) { p.b = b; p.st = 'go'; }
+    }
+    if (!b) { podIdle(p, dt); return; }
+  }
+  b.popper = p.id; b.popT = W.t + 2;
+  const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
+  if (p.st === 'go') {
+    podFly(p, b.x + dx / d * (b.r + 2), b.y + dy / d * (b.r + 2), dt, b);
+    if (d < b.r + 8) { p.st = 'fuse'; p.fuse = 2.4; EV.push({ t: 'fuse', x: p.x, y: p.y }); }
+    return;
+  }
+  p.fuse -= dt; b.fuse = Math.max(0.01, p.fuse);                 // the Pip is ticking: back away
+  podFly(p, b.x + dx / d * (b.r + 34), b.y + dy / d * (b.r + 34), dt, null);
+  if (p.fuse <= 0) { popRock(b); p.c.n++; p.cd = popReload(); p.b = null; p.st = 'idle'; p.t = 0; }
+}
+
+function podTick(dt) {
+  for (const b of W.bodies) { b.cut = 0; b.tugs.length = 0; b.held = 0; }
+  for (const p of W.pods) if (p.role === 'tug' && p.b && !p.b.dead) { p.slot = p.b.tugs.length; p.b.tugs.push(p); }
+  for (const p of W.pods) {
+    if (p.role === 'cutter' || p.role === 'borer') cutterTick(p, dt);
+    else if (p.role === 'hauler') haulerTick(p, dt);
+    else if (p.role === 'tug') tugTick(p, dt);
+    else if (p.role === 'scout') scoutTick(p, dt);
+    else popperTick(p, dt);
+  }
+  towTick(dt);
 }
 
 // ---------------------------------------------------------------- money and levels
@@ -606,30 +801,47 @@ function update(dt) {
   W.t += dt; S.playTime += dt;
   if (S.bonk > 0) S.bonk -= dt;
   const bodies = W.bodies;
-  // a new rock drifts in whenever fewer than two worth having are loose
-  let loose = 0; for (const b of bodies) if (!b.tug && b.oreN > 0 && b.n >= 60) loose++;
-  if (loose < 2 && bodies.length < BODY_MAX - 4) { S.spawnT -= dt; if (S.spawnT <= 0) { S.spawnT = spawnEvery(); spawnRock(false); } }
+  // a drifter wanders by whenever fewer than two rocks worth having are loose in the yard, and the deep belt is kept stocked
+  let loose = 0, deep = 0;
+  const out2 = (WORK_R + 150) * (WORK_R + 150);
+  for (const b of bodies) { if (b.deep) { if (b.oreN >= 40) deep++; } else if (!b.moored && !b.held && b.oreN >= 8 && b.n >= 60 && b.x * b.x + b.y * b.y < out2) loose++; }
+  if (loose < 2 && bodies.length < BODY_MAX - 14) { S.spawnT -= dt; if (S.spawnT <= 0) { S.spawnT = spawnEvery(); spawnRock(false); } }
+  if (deep < deepWanted() && bodies.length < BODY_MAX - 14) { S.deepT -= dt; if (S.deepT <= 0) { S.deepT = spawnEvery() * 0.6; spawnDeep(true); } }
   pokeTick(dt);
-  let anyDead = false;
+  let anyDead = false; const see2 = (WORK_R + 40) * (WORK_R + 40);
   for (let n = 0; n < bodies.length; n++) {
     const b = bodies[n];
     b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.va * dt; b.co = Math.cos(b.a); b.si = Math.sin(b.a);
     if (b.propT > 0) b.propT -= dt; if (b.splitT > 0) b.splitT -= dt;
     if (b.needSplit && b.splitT <= 0) { splitBody(b); b.splitT = 0.15; }
     if (b.needProps && b.propT <= 0) { bodyProps(b); b.propT = 0.3; }
-    if (b.oreN === 0 && b.n < RUBBLE && !b.tug && !b.plans.length) b.rub += dt; else b.rub = 0;
-    if (b.n < FRAG_MIN || b.rub > 14) { crumbleAll(b); b.dead = true; anyDead = true; if (b.rub > 14) EV.push({ t: 'rubble', x: b.x, y: b.y }); continue; }
-    const d2 = b.x * b.x + b.y * b.y;
-    if (!b.tug && b.oreN === 0) { const d = Math.sqrt(d2) || 1; b.vx += b.x / d * 0.03 * dt; b.vy += b.y / d * 0.03 * dt; }   // spent rock eases away on the belt's breeze
-    const lim = FIELD_R + b.r + 40;
-    if (d2 > lim * lim && b.x * b.vx + b.y * b.vy > 0) { b.dead = true; anyDead = true; if (b.oreN > 20) EV.push({ t: 'gone', n: b.oreN }); }
+    const d2 = b.x * b.x + b.y * b.y, busy = b.moored || b.held > 0 || b.tugs.length > 0 || b.want > 0 || b.plans.length > 0;
+    if (!b.seen && d2 < see2) { b.seen = true; b.pix = true; }
+    if (b.oreN < 8 && !busy) b.rub += dt; else b.rub = 0;          // next to nothing left in it, and nobody wants it
+    // a spent scrap falls to pebbles; a bigger empty shell just wears away to dust
+    if (b.n < FRAG_MIN || (b.rub > 14 && b.n < RUBBLE)) { crumbleAll(b); b.dead = true; anyDead = true; if (b.rub > 14) EV.push({ t: 'rubble', x: b.x, y: b.y, r: b.r }); continue; }
+    if (b.rub > 50) { b.dead = true; anyDead = true; EV.push({ t: 'rubble', x: b.x, y: b.y, r: b.r }); continue; }
+    if (b.moored) {
+      steerRock(b, 300 + b.mass * 0.4, 2.5, dt);
+      if (b.oreN === 0 && !b.plans.length) { b.rel += dt; if (b.rel > 4) castOff(b); } else b.rel = 0;       // spent: make room for the next
+    } else if (b.held) { /* the Tugs have it */ }
+    else if (b.deep) {                           // the deep belt turns slowly, each rock keeping to its own orbit
+      const d = Math.sqrt(d2) || 1, ux = b.x / d, uy = b.y / d, rad = clamp((b.orbit - d) * 0.01, -0.6, 0.6), k = 0.04 * dt;
+      b.vx += (-uy * 0.3 + ux * rad - b.vx) * k; b.vy += (ux * 0.3 + uy * rad - b.vy) * k;
+    } else if (b.oreN === 0) { const d = Math.sqrt(d2) || 1; b.vx += b.x / d * 0.03 * dt; b.vy += b.y / d * 0.03 * dt; }   // spent rock eases away on the belt's breeze
+    else if (d2 > out2 && b.x * b.vx + b.y * b.vy > 0 && !b.tugs.length && !b.want) {      // a drifter nobody caught: a good one joins the deep belt, a scrap is gone
+      if (b.oreN >= 40 && b.n >= 150) { b.deep = true; b.orbit = clamp(Math.sqrt(d2) + rand(30, 220), DEEP_IN, FIELD_R - 60); }
+      else { b.dead = true; anyDead = true; continue; }
+    }
+    const lim = FIELD_R + 160 + b.r;
+    if (d2 > lim * lim) { b.dead = true; anyDead = true; }
   }
   for (let n = 0; n < bodies.length; n++) {
     const a = bodies[n]; if (a.dead) continue;
     for (let m = n + 1; m < bodies.length; m++) if (!bodies[m].dead) collide(a, bodies[m]);
-    hitStation(a);
+    if (a.x * a.x + a.y * a.y < (ST_R + a.r) * (ST_R + a.r)) hitStation(a);
   }
-  if (anyDead) { let k = 0; for (let n = 0; n < bodies.length; n++) { const b = bodies[n]; if (!b.dead) bodies[k++] = b; else if (b.tug) b.tug = null; } bodies.length = k; }
+  if (anyDead) { let k = 0; for (let n = 0; n < bodies.length; n++) { const b = bodies[n]; if (!b.dead) bodies[k++] = b; } bodies.length = k; }
   chunkTick(dt);
   podTick(dt);
   _rateT += dt;
@@ -640,24 +852,30 @@ function update(dt) {
 // ---------------------------------------------------------------- new game, saving
 function newGame(slot, demo) {
   _bid = 1; _rate = {}; _rateT = 0; AWAY = null;
-  S = { v: 1, slot, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
-    spawnT: 25, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, seenAt: Date.now() };
+  S = { v: 2, slot, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
+    spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now() };
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.t = 0; EV.length = 0; POKE.on = false; POKE.w = 0;
   addCrew('cutter'); addCrew('hauler');
   if (demo) {                                  // behind the title: a busier outfit, a few levels in
     S.lvl = 6; S.up.bunk = 3; S.up.magnet = 1; S.spawnT = 4;
-    addCrew('cutter'); addCrew('cutter'); addCrew('hauler'); addCrew('tug'); addCrew('tug');
-    spawnRock(true, -0.6); spawnRock(true, 2.4);
-  } else spawnRock(true, -Math.PI / 2 + rand(-0.5, 0.5));
+    addCrew('cutter'); addCrew('cutter'); addCrew('hauler'); addCrew('tug'); addCrew('tug'); addCrew('scout');
+    spawnRock(true, 0); spawnRock(true, 1);
+  } else spawnRock(true, 0);
+  stockDeep();
   makePods();
 }
+function stockDeep() { for (let n = deepWanted(); n > 0; n--) spawnDeep(false); }
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
 function unb64(str) { const s = atob(str), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+// rocks are mostly long runs of the same stuff, so a save stores them as (how many, what) pairs: about a tenth the size
+function rle(u8) { const out = []; for (let i = 0; i < u8.length;) { const v = u8[i]; let n = 1; while (n < 255 && i + n < u8.length && u8[i + n] === v) n++; out.push(n, v); i += n; } return Uint8Array.from(out); }
+function unrle(u8, len) { const out = new Uint8Array(len); let k = 0; for (let i = 0; i + 1 < u8.length && k < len; i += 2) { const n = u8[i]; out.fill(u8[i + 1], k, Math.min(len, k + n)); k += n; } return out; }
 const r2 = v => Math.round(v * 100) / 100;
 function saveGame() {
   if (!S || S.slot < 0) return false;
   S.seenAt = Date.now();
-  const o = { S, bodies: W.bodies.filter(b => !b.dead && b.n > 0).map(b => ({ w: b.w, h: b.h, c: b64(b.cells), x: r2(b.x), y: r2(b.y), a: r2(b.a), vx: b.vx, vy: b.vy, va: b.va, cx: b.cx, cy: b.cy, plans: b.plans.map(q => ({ x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2 })) })),
+  const o = { S, bodies: W.bodies.filter(b => !b.dead && b.n > 0).map(b => ({ w: b.w, h: b.h, z: 1, c: b64(rle(b.cells)), x: r2(b.x), y: r2(b.y), a: r2(b.a), vx: b.vx, vy: b.vy, va: b.va, cx: b.cx, cy: b.cy, plans: b.plans.map(q => ({ x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2 })),
+      nm: b.name, deep: b.deep ? 1 : 0, orbit: r2(b.orbit), seen: b.seen ? 1 : 0, want: b.want, moored: b.moored ? 1 : 0, berth: b.berth, popped: b.popped, pop: b.pop ? 1 : 0 })),
     chunks: W.chunks.filter(c => !c.dead).slice(-500).map(c => [r2(c.x), r2(c.y), r2(c.vx), r2(c.vy), c.k]) };
   try { localStorage.setItem(SAVE_KEY(S.slot), JSON.stringify(o)); return true; } catch (e) { return false; }
 }
@@ -665,14 +883,18 @@ function readSlot(slot) { try { const raw = localStorage.getItem(SAVE_KEY(slot))
 function peekSlot(slot) { const o = readSlot(slot); return o && o.S ? { lvl: o.S.lvl, coins: o.S.coins, crew: o.S.crew.length, time: o.S.playTime, won: o.S.won } : null; }
 function loadGame(slot) {
   const o = readSlot(slot); if (!o || !o.S) return false;
-  newGame(slot); const fresh = S;
-  S = Object.assign(fresh, o.S); S.slot = slot;
+  newGame(slot); const fresh = S, old = (o.S.v || 1) < 2;
+  S = Object.assign(fresh, o.S); S.slot = slot; S.v = 2;
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0;
   for (const s of o.bodies || []) {
-    const b = newBody(s.w, s.h, unb64(s.c)); if (b.cells.length !== s.w * s.h) continue;
+    const b = newBody(s.w, s.h, s.z ? unrle(unb64(s.c), s.w * s.h) : unb64(s.c)); if (b.cells.length !== s.w * s.h) continue;
     b.cx = s.cx; b.cy = s.cy; b.x = s.x; b.y = s.y; b.a = s.a; b.vx = s.vx; b.vy = s.vy; b.va = s.va; b.co = Math.cos(b.a); b.si = Math.sin(b.a); b.plans = s.plans || [];
-    bodyProps(b); if (b.n >= FRAG_MIN) W.bodies.push(b);
+    bodyProps(b); if (b.n < FRAG_MIN) continue;
+    addRock(b); b.a = s.a; b.co = Math.cos(b.a); b.si = Math.sin(b.a); if (s.nm) b.name = s.nm;
+    b.deep = !!s.deep; b.orbit = s.orbit || 0; b.seen = s.seen === undefined ? true : !!s.seen; b.want = s.want || 0; b.popped = s.popped || 0; b.pop = !!s.pop;
+    if (s.berth >= 0 && s.berth < berths() && !W.bodies.some(q => q !== b && q.berth === s.berth)) { b.berth = s.berth; b.moored = !!s.moored; }
   }
+  if (old) stockDeep();                        // a save from before the belt grew: fill the deep belt in
   for (const c of o.chunks || []) if (MATS[c[4]]) spawnChunk(c[0], c[1], c[2], c[3], c[4]);
   makePods();
   const gone = (Date.now() - (S.seenAt || Date.now())) / 1000;

@@ -3,7 +3,7 @@
 
 const $ = id => document.getElementById(id);
 const IS_PC = !!(window.matchMedia && matchMedia('(pointer:fine)').matches) && !/Mobi|Android|iPhone|iPad|iPod/.test(navigator.userAgent);
-const UI = { inGame: false, paused: false, panel: null, cut: false, last: {}, hintK: null, hintT: 0, goneT: 0 };
+const UI = { inGame: false, paused: false, panel: null, cut: false, last: {}, hintK: null, hintT: 0, goneT: 0, sel: null, radar: null };
 let SET = { sound: 0.7, music: 0.5, quality: null, showFps: false, lastSlot: 0, keepAwake: true, autosave: 20 };
 
 function loadSettings() {
@@ -60,10 +60,12 @@ function openHelp() {
   const hold = IS_PC ? 'Hold the mouse button' : 'Hold a finger';
   modal('<h2>How to play</h2><div class="p" style="text-align:left">' +
     '<p><b>Break rocks.</b> ' + hold + ' on a rock and the station\'s Poker chips it away. Every rock is made of little cells, and whatever you cut loose really does drift off.</p>' +
-    '<p><b>Bring chunks home.</b> Chunks that reach the station are yours. Haulers fetch the strays; Cutters keep cutting while you rest; Tugs park drifting rocks before they get away.</p>' +
+    '<p><b>Bring chunks home.</b> Chunks that reach the station are yours. Haulers fetch the strays, and Cutters keep cutting while you rest.</p>' +
+    '<p><b>Fetch the big ones.</b> The best rocks turn slowly out in the deep belt. Tap one, then ask for Tugs. One Tug can only crawl with a big rock; several together bring it home far sooner. Scouts show what is inside before you commit.</p>' +
+    '<p><b>Crack the husks.</b> Later rocks wear Hard Husk that ordinary lasers barely scratch. Borers drill it off, Piercing Prisms help every laser, and a Popper cracks the whole rock open.</p>' +
     '<p><b>Mind the pieces.</b> Cut a rock right through and it comes apart, each piece keeping the spin it had. A piece that hits the station jams the hopper for a while.</p>' +
     '<p><b>Grow the outfit.</b> Meet a level\'s goals to open new ores, new jobs and new tools. Sell what you haul at the Moon Market, where prices wander.</p>' +
-    '<p>' + (IS_PC ? 'Drag empty space to look around and roll the wheel to zoom.' : 'Drag empty space to look around and pinch to zoom.') + '</p>' +
+    '<p>' + (IS_PC ? 'Drag empty space to look around and roll the wheel to zoom.' : 'Drag empty space to look around and pinch to zoom.') + ' Tap the radar to jump there; Centre swaps between the yard and the whole belt.</p>' +
     '</div><div class="btns"><button class="btn green" data-act="closeModal">Got it</button></div>');
 }
 function awayNote() {
@@ -83,7 +85,71 @@ function buildHud() {
   $('hCoins').innerHTML = ico('coin') + '<span class="n" id="hCoinN">0</span>';
   $('hMenu').innerHTML = ico('gear');
   $('toolbar').innerHTML = TOOLS.map(t => '<button class="btn tool" id="tool_' + t.id + '" data-act="' + t.act + '" data-arg="' + t.id + '">' + ico(t.ico) + '<span>' + t.name + '</span></button>').join('');
-  UI.last = {}; UI.hintK = null; $('hint').classList.add('hidden');
+  UI.last = {}; UI.hintK = null; $('hint').classList.add('hidden'); UI.sel = null; rockCard();
+  if (!UI.radar) { const c = $('radar'); c.width = 72; c.height = 72; UI.radar = c.getContext('2d'); c.addEventListener('click', e => {
+    const r = c.getBoundingClientRect(), k = (FIELD_R + 60) / 36, x = ((e.clientX - r.left) / r.width * 72 - 36) * k, y = ((e.clientY - r.top) / r.height * 72 - 36) * k;
+    if (Math.hypot(x, y) < 70) fitView(); else flyTo(x, y, Math.max(CAM.z, R.z0 * 0.55)); AUDIO.unlock(); AUDIO.ui('tap');
+  }); }
+}
+// the radar: the whole belt in a thumbnail. Each rock is a dot in the colour of the best thing known to be in it.
+function radarTick() {
+  const g = UI.radar; if (!g) return;
+  const k = 36 / (FIELD_R + 60), P = (x, y) => [Math.round(36 + x * k), Math.round(36 + y * k)];
+  g.fillStyle = '#17102a'; g.fillRect(0, 0, 72, 72);
+  g.fillStyle = 'rgba(160,220,255,.35)'; for (let i = 0; i < 28; i++) { const a = i / 28 * TAU; g.fillRect(Math.round(36 + Math.cos(a) * WORK_R * k), Math.round(36 + Math.sin(a) * WORK_R * k), 1, 1); }
+  const blink = Math.floor(R.t * 3) % 2;
+  for (const b of W.bodies) {
+    const q = P(b.x, b.y), s = b.r > 34 ? 3 : b.r > 18 ? 2 : 1; let col = '#6f6888';
+    if (b.seen) { let top = b.ore[HUSK] ? HUSK : 1; for (let v = NM - 1; v > 1; v--) if (v !== HUSK && b.ore[v] > 0) { top = v; break; } col = PAL_CSS[top][top === 1 ? 2 : 1]; }
+    if (b.want > 0 || (b.tugs.length && !b.moored)) col = blink ? '#9ad870' : '#3f7f25';
+    g.fillStyle = col; g.fillRect(q[0] - (s >> 1), q[1] - (s >> 1), s, s);
+    if (b === UI.sel) { g.fillStyle = '#ffffff'; g.fillRect(q[0] - 3, q[1] - 3, 7, 1); g.fillRect(q[0] - 3, q[1] + 3, 7, 1); g.fillRect(q[0] - 3, q[1] - 3, 1, 7); g.fillRect(q[0] + 3, q[1] - 3, 1, 7); }
+  }
+  g.fillStyle = '#d8463a'; g.fillRect(35, 35, 3, 3); g.fillStyle = '#fbf3df'; g.fillRect(36, 35, 1, 1);
+  // what the screen is showing
+  const hw = R.bw / 2 / CAM.z * k, hh = R.bh / 2 / CAM.z * k, c0 = P(CAM.x, CAM.y), x0 = Math.round(c0[0] - hw), y0 = Math.round(c0[1] - hh), w = Math.max(3, Math.round(hw * 2)), h = Math.max(3, Math.round(hh * 2));
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(x0, y0, w, 1); g.fillRect(x0, y0 + h - 1, w, 1); g.fillRect(x0, y0, 1, h); g.fillRect(x0 + w - 1, y0, 1, h);
+}
+
+// ---------------------------------------------------------------- the rock you have picked
+const sizeWord = b => b.n < 400 ? 'Small' : b.n < 1300 ? 'Middling' : b.n < 3200 ? 'Big' : 'Whopping';
+function rockState(b) {
+  if (b.moored) return b.oreN > 0 ? 'Moored beside the station.' : 'Moored, and nearly spent.';
+  const dist = Math.max(0, berthDistGuess(b));
+  if (b.held > 0) return b.held + ' of ' + Math.max(b.want, b.tugs.length) + (b.held === 1 && b.tugs.length < 2 ? ' Tug' : ' Tugs') + ' pulling · about ' + fmtTime(dist / towSpeed(b, b.held)) + ' to go';
+  if (b.tugs.length) return (b.tugs.length === 1 ? 'A Tug is' : b.tugs.length + ' Tugs are') + ' on the way.';
+  if (b.want > 0) return roleCount('tug') ? (freeBerth() < 0 && b.berth < 0 ? 'Waiting for a free mooring.' : 'Waiting for a free Tug.') : 'No Tugs in the crew yet.';
+  return b.deep ? 'Turning with the deep belt.' : 'Drifting through the yard.';
+}
+const berthDistGuess = b => Math.hypot(b.x, b.y) - (ST_R + 34 + b.r);
+function rockCard() {
+  const el = $('rock'), b = UI.sel;
+  if (b && (b.dead || b.n < FRAG_MIN)) UI.sel = null;
+  if (!UI.sel || !UI.inGame) { if (!el.classList.contains('hidden')) { el.classList.add('hidden'); $('hud').classList.remove('has-rock'); } UI.last.rock = null; return; }
+  const canFetch = S.lvl >= FETCH_LVL, np = roleCount('popper');
+  const key = b.id + '|' + b.want + '|' + (b.moored ? 1 : 0) + '|' + (b.seen ? 1 : 0) + '|' + (canFetch ? 1 : 0) + '|' + np + '|' + (b.pop ? 1 : 0) + '|' + (b.ore[HUSK] > 0 ? 1 : 0);
+  if (UI.last.rock !== key) {
+    UI.last.rock = key;
+    let h = '<span class="x" data-act="selx">✕</span><div class="row">' + ico(b.ore[HUSK] > 0 ? 'husk' : 'pebble', 'lg') + '<div class="grow"><div class="t">' + esc(b.name) + '</div><div class="s" data-rk="sub"></div></div></div>' +
+      '<div class="ores" data-rk="ores"></div><div class="s st" data-rk="state"></div><div class="rbtns">';
+    if (b.moored) h += '<button class="btn sm" data-act="castoff">Cast off</button>';
+    else if (canFetch) h += '<div class="stepper"><button class="btn sm" data-act="tugs" data-arg="-1">−</button><span>' + ico('tug', 'sm') + '<b>' + b.want + '</b></span><button class="btn green sm" data-act="tugs" data-arg="1">+</button></div>';
+    else h += '<span class="s">Tugs can fetch rocks from level ' + FETCH_LVL + '.</span>';
+    if (np) h += '<button class="btn sm' + (b.pop ? ' on' : '') + '" data-act="pop">' + ico('pip', 'sm') + (b.pop ? 'Pip ordered' : 'Pop') + '</button>';
+    h += '<button class="btn sm" data-act="look">Look</button></div>' + (!b.moored && canFetch ? '<div class="s" data-rk="eta"></div>' : '');
+    el.innerHTML = h; el.classList.remove('hidden'); $('hud').classList.add('has-rock');
+  }
+  const set = (k, t) => { const s = el.querySelector('[data-rk="' + k + '"]'); if (s && s.innerHTML !== t) s.innerHTML = t; };
+  const thick = b.ore[HUSK] > 0;
+  set('sub', sizeWord(b) + (thick ? ' husked' : '') + ' rock · ' + fmt(b.n) + ' cells · ' + fmt(Math.max(0, Math.hypot(b.x, b.y) - ST_R)) + ' away');
+  let ores = '';
+  if (!b.seen) ores = '<span class="s">Nobody has had a proper look yet.' + (roleCount('scout') ? ' A Scout will get to it.' : ' A Scout would know what is inside.') + '</span>';
+  else { let shown = 0; for (let v = NM - 1; v > 0 && shown < 5; v--) if (b.ore[v] > 0 && v !== HUSK) { ores += '<span class="chip">' + ico(MATS[v].id, 'sm') + fmt(b.ore[v]) + '</span>'; shown++; } if (thick) ores += '<span class="chip husk">' + ico('husk', 'sm') + fmt(b.ore[HUSK]) + '</span>'; }
+  set('ores', ores); set('state', rockState(b));
+  if (!b.moored && canFetch) {
+    const d = Math.max(0, berthDistGuess(b)), t1 = d / towSpeed(b, 1), n = Math.max(1, b.want);
+    set('eta', b.want > 1 ? 'With ' + n + ' Tugs: about ' + fmtTime(d / towSpeed(b, n)) + '. With one: ' + fmtTime(t1) + '.' : 'One Tug would take about ' + fmtTime(t1) + (towSpeed(b, 1) < 1 ? '. More Tugs, more speed.' : '.'));
+  }
 }
 function goalHTML() {
   const req = (k, n, of) => '<div class="req">' + ico(k) + '<span class="n">' + fmt(Math.min(n, of)) + '/' + fmt(of) + '</span><div class="bar' + (n >= of ? ' gold' : '') + '"><i style="width:' + Math.min(100, n / of * 100) + '%"></i></div></div>';
@@ -119,7 +185,10 @@ function hintTick(dt) {
   if (!S.seen.h1) { if (S.poked >= 12) S.seen.h1 = 1; else { k = 'h1'; t = (IS_PC ? 'Hold the mouse button' : 'Hold a finger') + ' on the rock. The station\'s <b>Poker</b> will chip it into chunks.'; } }
   if (!k && S.seen.h1 && !S.seen.h2) { k = 'h2'; t = 'Chunks that drift into the station are yours. Your <b>Hauler</b> fetches the strays, and your <b>Cutter</b> keeps chipping while you rest.'; }
   else if (!k && !S.seen.h3 && S.seen.h2 && S.crew.length < crewCap() && S.coins >= hireCost('hauler')) { k = 'h3'; t = 'You can afford another pair of hands. Open <b>Crew</b> to hire, or the <b>Workshop</b> to sharpen the tools.'; }
-  else if (!k && !S.seen.h4 && S.lvl >= 2) { k = 'h4'; t = '<b>Tugs</b> are in. A Tug catches a drifting rock and parks it by the station. Rocks nobody parks drift off.'; }
+  else if (!k && !S.seen.h4 && S.lvl >= FETCH_LVL) { k = 'h4'; t = '<b>Tugs</b> are in. Tap a rock out in the belt, then press <b>+</b> to send Tugs for it. A big rock crawls behind one Tug and comes smartly behind three.'; }
+  else if (!k && !S.seen.h6 && S.lvl >= ROLES.scout.lvl && S.seen.h5) { k = 'h6'; t = 'Far rocks keep their ore under dust. A <b>Scout</b> dusts them off, and the radar then shows each one in the colour of its best ore.'; }
+  else if (!k && !S.seen.h7 && S.lvl >= HUSK_LVL) { k = 'h7'; t = 'Some deep rocks now wear <b>Hard Husk</b>. Lasers barely scratch it. Hire a <b>Borer</b>, fit <b>Piercing Prisms</b>, or bump the rock hard enough to chip it.'; }
+  else if (!k && !S.seen.h8 && S.lvl >= ROLES.popper.lvl) { k = 'h8'; t = '<b>Poppers</b> are in. Pick a rock and press <b>Pop</b>: it cracks into pieces, husk and all. The pieces go where they please, so mind the station.'; }
   else if (!k && !S.seen.h5 && S.lvl >= CUT_LVL) { k = 'h5'; t = 'New tool: <b>Cut</b>. Tap it, then drag across a rock to show the Cutters where to slice. Mind which way the halves tumble!'; }
   const el = $('hint');
   if (k !== UI.hintK) {
@@ -131,7 +200,9 @@ function hintTick(dt) {
 // ---------------------------------------------------------------- panels
 function unlocksAt(lvl) {
   const out = [];
-  for (const m of MATS) if (m && m.lvl === lvl && lvl > 1) out.push('Now in the rocks: ' + m.name + '.');
+  for (const m of MATS) if (m && !m.husk && m.lvl === lvl && lvl > 1) out.push('Now in the rocks: ' + m.name + '.');
+  if (lvl === HUSK_LVL) out.push('Some deep rocks now wear Hard Husk.');
+  if (lvl === FETCH_LVL) out.push('Tap a rock in the belt to send Tugs for it.');
   for (const r of ROLE_ORDER) if (ROLES[r].lvl === lvl && lvl > 1) out.push('You can hire ' + ROLES[r].plural + '.');
   for (const u of UPG) if (u.lvl === lvl && lvl > 1) out.push('New in the Workshop: ' + u.name + '.');
   if (lvl === CUT_LVL) out.push('New tool: Cut lines.');
@@ -170,7 +241,7 @@ const PAN = {
     body() {
       let h = '<p class="p">Prices at the Moon Market wander. Sell when the arrow points up, or set a thing to <b>Auto</b> and it sells itself as it comes in.</p>';
       for (let k = 1; k < NM; k++) {
-        const m = MATS[k]; if (m.lvl > S.lvl && !S.got[m.id]) continue;
+        const m = MATS[k]; if (m.husk || (m.lvl > S.lvl && !S.got[m.id])) continue;
         h += '<div class="card"><div class="row">' + ico(m.id, 'lg') + '<div class="grow"><div class="t">' + m.name + '</div><div class="s"><span class="n" data-live="inv:' + m.id + '"></span> in the hold · <span class="n" data-live="price:' + m.id + '"></span> each</div></div>' +
           '<button class="btn sm' + (S.auto[m.id] ? ' on' : '') + '" data-act="auto" data-arg="' + m.id + '">Auto</button><button class="btn gold sm" data-act="sell" data-arg="' + m.id + '">Sell</button></div></div>';
       }
@@ -194,7 +265,7 @@ const PAN = {
           (now ? Object.keys(B.need).map(k => bar(k, S.inv[k] || 0, B.need[k])).join('') + bar('coin', S.coins, B.coins) : '<div class="s">' + Object.keys(B.need).map(k => fmt(B.need[k]) + ' ' + MAT[k].name).join(', ') + ' and ' + fmt(B.coins) + ' coins</div>') + '</div>' +
           (now ? '<button class="btn green sm' + (canLight() ? '' : ' poor') + '" data-act="light">Build</button>' : '') + '</div></div>';
       });
-      h += '<div class="sec">Logbook</div><div class="tiles">' + [['Chunks home', Object.keys(S.got).reduce((a, k) => a + S.got[k], 0)], ['Rocks split', S.splits], ['Coins earned', S.earned], ['Chunks lost', S.lost], ['Bonks', S.bonks], ['Time played', fmtTime(S.playTime)]]
+      h += '<div class="sec">Logbook</div><div class="tiles">' + [['Chunks home', Object.keys(S.got).reduce((a, k) => a + S.got[k], 0)], ['Rocks moored', S.moors || 0], ['Rocks split', S.splits], ['Coins earned', S.earned], ['Chunks lost', S.lost], ['Time played', fmtTime(S.playTime)]]
         .map(a => '<div class="tile"><b>' + (typeof a[1] === 'number' ? fmt(a[1]) : a[1]) + '</b>' + a[0] + '</div>').join('') + '</div>';
       return h;
     },
@@ -259,7 +330,20 @@ const ACT = {
     UI.cut = !UI.cut; AUDIO.ui('tap');
     if (UI.cut) toast('Drag across a rock to mark a cut. Tap a rock to rub its lines out.', false, 'cut');
   },
-  fit() { fitView(); AUDIO.ui('tap'); },
+  fit() { if (yardZoom() && !CAM.fly) beltView(); else fitView(); AUDIO.ui('tap'); },
+  selx() { UI.sel = null; rockCard(); },
+  look() { const b = UI.sel; if (b) flyTo(b.x, b.y, Math.max(R.z0 * 0.6, Math.min(R.z0 * 1.4, Math.min(R.bw, R.bh) / (b.r * 5)))); AUDIO.ui('tap'); },
+  tugs(d) {
+    const b = UI.sel; if (!b) return;
+    if (!roleCount('tug')) { AUDIO.ui('no'); toast('There are no Tugs in the crew yet. Hire one first.', true, 'tug'); return; }
+    const was = b.want, n = clamp(was + (+d), 0, Math.min(MAX_HITCH, roleCount('tug')));
+    if (n === was) { AUDIO.ui('no'); if (+d > 0) toast(was >= MAX_HITCH ? 'No more than ' + MAX_HITCH + ' Tugs can hitch to one rock.' : 'That is every Tug you have.', true, 'tug'); return; }
+    setWant(b, n); AUDIO.ui('tap');
+    if (!was && n && b.berth < 0 && freeBerth() < 0) toast('Every mooring is taken. The Tugs will set off when one comes free.', false, 'mast');
+    rockCard();
+  },
+  castoff() { const b = UI.sel; if (b && b.moored) { castOff(b); AUDIO.ui('tap'); toast(esc(b.name) + ' has been cast off.', false, 'mast'); rockCard(); } },
+  pop() { const b = UI.sel; if (!b) return; b.pop = !b.pop; AUDIO.ui('tap'); rockCard(); },
   light() { if (buildLight()) AUDIO.ui('buy'); else { AUDIO.ui('no'); toast('The crew need everything on the list first.', true, 'beacon'); } },
   setq(q) { SET.quality = q; saveSettings(); resizeView(); openSettings(); },
   fps(v) { SET.showFps = !!v; saveSettings(); applySettings(); openSettings(); },
@@ -284,6 +368,7 @@ function uiEvent(e) {
   }
   else if (e.t === 'bonk') toast('Bonk! A rock has knocked the hopper skew. No unloading until it is set straight.', true, 'warn');
   else if (e.t === 'gone') { if (W.t > UI.goneT) { UI.goneT = W.t + 120; toast('A rock drifted off with ore still in it.' + (S.lvl >= 2 && !roleCount('tug') ? ' A Tug would have caught it.' : ''), false, 'warn'); } }
+  else if (e.t === 'moor') { toast(esc(e.name) + ' is moored and ready for cutting.', false, 'mast'); }
   else if (e.t === 'split') { if (!S.seen.split && e.n >= 20) { S.seen.split = 1; toast('Crack! The rock has come apart, and each piece keeps the spin it had.', false, 'cut'); } }
   else if (e.t === 'light') {
     banner(S.won ? 'The Belt Beacon is lit!' : 'Beacon: ' + e.name + ' is up', S.won ? 'Every Minifolk in the belt can see the way home.' : 'Stage ' + e.stage + ' of ' + LIGHT.length, 'beacon');
@@ -302,6 +387,11 @@ function cutTarget(c) {
 function endDrag(cancel) {
   const d = DRAG; DRAG = null; if (!d) return;
   if (d.mode === 'poke') POKE.on = false;
+  // a quick tap picks a rock out (or, on empty space, puts it back)
+  if (!cancel && d.mode !== 'cut' && performance.now() - d.t0 < 320 && Math.hypot(d.lx - d.sx, d.ly - d.sy) < 9) {
+    const w = s2w(d.sx, d.sy), b = rockNear(w.x, w.y);
+    if (b !== UI.sel) { UI.sel = b; if (b) AUDIO.ui('tap'); rockCard(); }
+  }
   if (d.mode === 'cut') {
     const c = R.cutLine; R.cutLine = null; if (cancel || !c) return;
     if (Math.hypot(c.x1 - c.x0, c.y1 - c.y0) < 3) { const b = rockNear(c.x0, c.y0); if (b && b.plans.length) { b.plans.length = 0; toast('Cut lines rubbed out.', false, 'cut'); } return; }
@@ -318,14 +408,17 @@ function setupInput() {
     if (PTR.size === 2) { endDrag(true); const a = [...PTR.values()]; PINCH = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, z: CAM.z }; return; }
     if (PTR.size > 2) return;
     const w = s2w(e.clientX, e.clientY);
+    const near = rockNear(w.x, w.y);
     if (UI.cut) { DRAG = { mode: 'cut', id: e.pointerId }; R.cutLine = { x0: w.x, y0: w.y, x1: w.x, y1: w.y, ok: false }; }
-    else if (rockNear(w.x, w.y)) { DRAG = { mode: 'poke', id: e.pointerId }; POKE.on = true; POKE.x = POKE.hx = w.x; POKE.y = POKE.hy = w.y; }
-    else DRAG = { mode: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: CAM.x, cy: CAM.y };
+    else if (near && Math.hypot(near.x, near.y) - near.r < POKE_R) { DRAG = { mode: 'poke', id: e.pointerId }; POKE.on = true; POKE.x = POKE.hx = w.x; POKE.y = POKE.hy = w.y; }
+    else DRAG = { mode: 'pan', id: e.pointerId, cx: CAM.x, cy: CAM.y };       // a rock too far for the Poker can still be tapped
+    DRAG.sx = DRAG.lx = e.clientX; DRAG.sy = DRAG.ly = e.clientY; DRAG.t0 = performance.now();
   });
   cv.addEventListener('pointermove', e => {
     const p = PTR.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
     if (PINCH && PTR.size >= 2) { const a = [...PTR.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); zoomAt(PINCH.z * d / PINCH.d, (a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2); return; }
     if (!DRAG || DRAG.id !== e.pointerId) return;
+    DRAG.lx = e.clientX; DRAG.ly = e.clientY;
     const w = s2w(e.clientX, e.clientY);
     if (DRAG.mode === 'poke') { POKE.x = w.x; POKE.y = w.y; }
     else if (DRAG.mode === 'cut') { const c = R.cutLine; c.x1 = w.x; c.y1 = w.y; c.ok = !!cutTarget(c); }
@@ -337,10 +430,11 @@ function setupInput() {
   window.addEventListener('keydown', e => {
     if (!UI.inGame || e.repeat || (e.target && e.target.tagName === 'INPUT')) return;
     const k = e.key.toLowerCase();
-    if (k === 'escape') { if (!$('modal').classList.contains('hidden')) ACT.closeModal(); else if (UI.panel) closePanel(); else if (UI.cut) UI.cut = false; else ACT.menu(); }
+    if (k === 'escape') { if (!$('modal').classList.contains('hidden')) ACT.closeModal(); else if (UI.panel) closePanel(); else if (UI.cut) UI.cut = false; else if (UI.sel) ACT.selx(); else ACT.menu(); }
     else if (UI.paused) return;
     else if (k === '1') ACT.panel('crew'); else if (k === '2') ACT.panel('shop'); else if (k === '3') ACT.panel('hold'); else if (k === 'g') ACT.panel('goals');
-    else if (k === 'c') ACT.cut(); else if (k === 'f' || k === ' ') { e.preventDefault(); ACT.fit(); }
+    else if (k === 'c') ACT.cut(); else if (k === 'f' || k === ' ') { e.preventDefault(); ACT.fit(); } else if (k === 'm') { beltView(); }
+    else if (UI.sel && (k === 'arrowup' || k === 'arrowright')) ACT.tugs(1); else if (UI.sel && (k === 'arrowdown' || k === 'arrowleft')) ACT.tugs(-1);
     else if (k === '+' || k === '=') zoomAt(CAM.z * 1.2, innerWidth / 2, innerHeight / 2); else if (k === '-') zoomAt(CAM.z / 1.2, innerWidth / 2, innerHeight / 2);
   });
 }

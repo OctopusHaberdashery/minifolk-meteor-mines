@@ -8,6 +8,10 @@ A pixel-art mining game set in the Minifolk universe, out in the belt beyond the
 cells with real weight and spin. Lasers cut cells loose, the loose chunks really drift, and a rock cut right
 through comes apart into pieces that keep the motion they had.
 
+The best rocks turn slowly in the deep belt. Tap one and send Tugs for it: one Tug can only crawl with a big rock,
+several together bring it home far sooner. Scouts show what is inside, Borers drill off the Hard Husk that later
+rocks wear, and Poppers crack a rock into pieces.
+
 Plain canvas JavaScript, no libraries and no asset files: every picture is drawn in code.
 
 ## Run it
@@ -34,6 +38,8 @@ Add `?dev=8` to the address to run the belt eight times faster.
 
     node dev/run-bot.js 14     # the autoplayer plays up to 14 game hours and reports when each level fell
     node dev/cut-test.js       # cut lines split rocks; a save loads back the same
+    node dev/feature-test.js   # towing speeds, Hard Husk, Pops, saves old and new
+    node dev/diag.js 4         # plays to hour 4, then reports what every pod spends its time on
 
 The bot never rests, so read its hours as a floor for a person.
 
