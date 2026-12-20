@@ -60,7 +60,7 @@ function openHelp() {
   const hold = IS_PC ? 'Hold the mouse button' : 'Hold a finger';
   modal('<h2>How to play</h2><div class="p" style="text-align:left">' +
     '<p><b>Break rocks.</b> ' + hold + ' on a rock and the station\'s Poker chips it away. Every rock is made of little cells, and whatever you cut loose really does drift off.</p>' +
-    '<p><b>Bring chunks home.</b> Chunks that reach the station are yours. Haulers fetch the strays, and Cutters keep cutting while you rest.</p>' +
+    '<p><b>Bring chunks home.</b> Chunks that reach the station are yours. Haulers fetch the strays, and Cutters keep cutting while you rest. In <b>Crew</b> you can tell each Hauler what to fetch first: the nearest chunks, whatever the goal still needs, or one ore.</p>' +
     '<p><b>Fetch the big ones.</b> The best rocks turn slowly out in the deep belt. Tap one, then ask for Tugs. One Tug can only crawl with a big rock; several together bring it home far sooner. Scouts show what is inside before you commit.</p>' +
     '<p><b>Crack the husks.</b> Later rocks wear Hard Husk that ordinary lasers barely scratch. Borers drill it off, Piercing Prisms help every laser, and a Popper cracks the whole rock open.</p>' +
     '<p><b>Mind the pieces.</b> Cut a rock right through and it comes apart, each piece keeping the spin it had. A piece that hits the station jams the hopper for a while.</p>' +
@@ -214,13 +214,17 @@ const PAN = {
     ico: 'cutter', title: 'Crew', sub: () => S.crew.length + ' of ' + crewCap() + ' bunks filled',
     body() {
       let h = ''; const full = S.crew.length >= crewCap();
+      const haulers = S.crew.filter(c => c.role === 'hauler'), same = haulers.length && haulers.every(c => pickOf(c) === pickOf(haulers[0])) ? pickOf(haulers[0]) : '';
       for (const r of ROLE_ORDER) {
         const Ro = ROLES[r], lock = S.lvl < Ro.lvl, cost = hireCost(r);
         h += '<div class="card' + (lock ? ' locked' : '') + '"><div class="row">' + ico(r, 'lg') + '<div class="grow"><div class="t">' + Ro.name + ' <span class="s">× ' + roleCount(r) + '</span></div><div class="s">' + (lock ? 'Opens at level ' + Ro.lvl + '.' : Ro.desc) + '</div></div>' +
-          (lock ? '' : '<button class="btn green sm" data-act="hire" data-arg="' + r + '"' + (full ? '' : ' data-cost="' + cost + '"') + '>' + (full ? 'No bunk free' : 'Hire ' + coin(cost)) + '</button>') + '</div></div>';
+          (lock ? '' : '<button class="btn green sm" data-act="hire" data-arg="' + r + '"' + (full ? '' : ' data-cost="' + cost + '"') + '>' + (full ? 'No bunk free' : 'Hire ' + coin(cost)) + '</button>') + '</div>' +
+          // one row to tell every Hauler at once; each has its own row further down
+          (r === 'hauler' && haulers.length ? '<div class="row picka"><span class="s">' + (haulers.length > 1 ? 'All fetch' : 'Fetches') + '</span>' + pickRow('all', same) + '</div>' : '') + '</div>';
       }
       h += '<div class="sec">The Minifolk</div>';
-      for (const c of S.crew) h += '<div class="card"><div class="row"><img class="ico lg" src="' + podURL(c.role, c.head) + '" alt=""><div class="grow"><div class="t">' + esc(c.name) + '</div><div class="s">' + ROLES[c.role].name + ' · <span data-live="crew:' + c.id + '"></span></div></div></div></div>';
+      for (const c of S.crew) h += '<div class="card"><div class="row"><img class="ico lg" src="' + podURL(c.role, c.head) + '" alt=""><div class="grow"><div class="t">' + esc(c.name) + '</div><div class="s">' + ROLES[c.role].name + ' · <span data-live="crew:' + c.id + '"></span></div></div></div>' +
+        (c.role === 'hauler' ? pickRow(c.id, pickOf(c)) + '<div class="s pickn">' + pickWords(pickOf(c)) + '</div>' : '') + '</div>';
       return h;
     },
   },
@@ -271,6 +275,16 @@ const PAN = {
     },
   },
 };
+// what a Hauler fetches first: the nearest chunks, anything the goal still needs, or one of the goal's ores
+function pickRow(who, cur) {
+  const b = (k, label, tip) => '<button class="btn sm pick' + (cur === k ? ' green' : '') + '" data-act="pick" data-arg="' + who + ':' + k + '" title="' + tip + '" aria-label="' + tip + '">' + label + '</button>';
+  let h = '<div class="picks">' + b('near', 'Nearest', 'Whatever is nearest') + b('goal', ico('star', 'sm') + 'Goal', 'Anything the goal still needs');
+  for (const id of goalKinds()) h += b(id, ico(id, 'sm') + (goalShort(id) ? '' : ' ✓'), MAT[id].name + ' only');
+  return h + '</div>';
+}
+function pickWords(pk) {
+  return pk === 'near' ? 'Fetches whatever is nearest.' : pk === 'goal' ? 'Fetches what the goal still needs first.' : 'Fetches ' + MAT[pk].name + ' first.';
+}
 function openPanel(n) { UI.panel = n; $('panel').classList.remove('hidden'); document.body.classList.add('panel-open'); renderPanel(); }
 function closePanel() { UI.panel = null; $('panel').classList.add('hidden'); document.body.classList.remove('panel-open'); }
 function renderPanel() {
@@ -316,6 +330,12 @@ const ACT = {
     const c = hire(r);
     if (!c) { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); return; }
     AUDIO.ui('buy'); toast(esc(c.name) + ' has joined as a ' + ROLES[r].name + '.', false, r); renderPanel();
+  },
+  pick(a) {
+    const [who, k] = a.split(':');
+    for (const c of S.crew) if (c.role === 'hauler' && (who === 'all' || c.id === +who)) c.pick = k;
+    for (const p of W.pods) if (p.role === 'hauler' && (who === 'all' || p.id === +who)) { p.t = 0; p.fall = false; }      // look again straight away
+    AUDIO.ui('tap'); renderPanel();
   },
   up(id) { if (buyUp(id)) { AUDIO.ui('buy'); renderPanel(); } else { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); } },
   sell(id) { const c = sell(id); if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick(); },

@@ -103,6 +103,12 @@ canvas#game{position:fixed;top:0;left:0;display:block;touch-action:none;image-re
 .stepper span{display:inline-flex;align-items:center;gap:.15rem;min-width:3rem;justify-content:center;font-size:1.05rem}
 .stepper .btn{min-width:2.2rem;font-size:1.1rem;font-weight:900;justify-content:center}
 .chip.husk{background:#ddd8ee}
+.picks{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.4rem}
+.picks .btn{display:inline-flex;align-items:center;gap:.15rem;min-width:2.4rem;justify-content:center}
+.pickn{margin-top:.25rem}
+.picka{margin-top:.35rem;flex-wrap:wrap}
+.picka .picks{margin-top:0}
+.picka>.s{font-weight:800}
 .has-rock .hint{display:none}
 #fps{position:absolute;left:.5rem;bottom:.3rem;color:#fff;font:700 .75rem monospace;text-shadow:0 1px 2px #000;pointer-events:none}
 
@@ -211,7 +217,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.2</div>
+<div class="ver">v0.3</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">

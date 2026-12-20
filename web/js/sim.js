@@ -49,7 +49,7 @@ function cutRate(tool, v) {
 // ---------------------------------------------------------------- rocks
 function newBody(w, h, cells) {
   return { id: _bid++, w, h, cells, x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0, co: 1, si: 0, cx: undefined, cy: 0, n: 0, mass: 1, inertia: 1, r: 1,
-    ore: new Int32Array(NM), oreN: 0, surf: null, surfDirty: true, oreList: null, oreDirty: true, oreT: 0, pix: true, plans: [], cut: 0,
+    ore: new Int32Array(NM), oreN: 0, surf: null, surfDirty: true, oreList: null, oreDirty: true, oreT: 0, pix: true, plans: [], cut: 0, cutP: 0,
     needSplit: false, needProps: false, splitT: 0, propT: 0, dead: false, free: 0, rub: 0, cv: null,
     // tugs: the Tugs hitched or on their way. held: how many are pulling. want: how many the player asked for.
     // moored: tied up at a berth by the station. deep: turning with the deep belt. seen: somebody has had a proper look inside.
@@ -247,7 +247,7 @@ function ringGroups(b, i, j) {
 }
 function spawnChunk(x, y, vx, vy, k) {
   if (W.chunks.length >= CHUNK_MAX) { W.chunks.shift(); S.lost++; }
-  W.chunks.push({ x, y, vx, vy, k, age: 0, far: 0, claim: 0, claimT: 0, dead: false });
+  W.chunks.push({ x, y, vx, vy, k, age: 0, far: 0, skipT: 0, pullT: 0, dead: false });
 }
 // cut one cell out of a rock. kx,ky: which way the chunk is kicked
 function removeCell(b, i, j, kx, ky) {
@@ -384,6 +384,8 @@ function chunkTick(dt) {
   for (let n = 0; n < cs.length; n++) {
     const ch = cs[n]; if (ch.dead) { dead++; continue; }
     ch.age += dt; ch.vx *= drag; ch.vy *= drag;
+    // a chunk a Hauler was drawing in, and then left (basket full, or called away), settles instead of sailing off
+    if (ch.pullT && ch.pullT < W.t) { if (W.t - ch.pullT < 1.5) { const brake = 1 - 4 * dt; ch.vx *= brake; ch.vy *= brake; } else ch.pullT = 0; }
     const d2 = ch.x * ch.x + ch.y * ch.y;
     if (d2 < mr2) {
       const d = Math.sqrt(d2) || 1;
@@ -409,14 +411,38 @@ function chunkTick(dt) {
 function newPod(c) {
   const a = rand(0, TAU);
   return { c, id: c.id, role: c.role, x: Math.cos(a) * (ST_R + 6), y: Math.sin(a) * (ST_R + 6), vx: 0, vy: 0, face: 1, dock: c.id * 2.4, st: 'idle', t: rand(0, 0.4), rt: 0,
-    b: null, job: null, beam: 0, bx: 0, by: 0, work: 0, hold: [], ch: null, un: 0, la: 0, lr: 0, lt: 0, thr: 0, slot: 0, auto: false, cd: 0, fuse: 0 };
+    b: null, job: null, beam: 0, bx: 0, by: 0, work: 0, hold: [], ch: null, un: 0, la: 0, lr: 0, lt: 0, thr: 0, slot: 0, auto: false, cd: 0, fuse: 0,
+    side: 0, sideT: 0, hk: 0, pd: 1e9, pt: 0, pl: 0, ax: 0, ay: 0, fall: false };
 }
 function makePods() {
   const have = {}; for (const p of W.pods) have[p.id] = p;
   W.pods = S.crew.map(c => have[c.id] || newPod(c));
 }
+// Feeling the way: when the straight line ahead runs into solid rock, turn until it does not, and keep turning the same
+// way for a while so the pod works its way round instead of dithering. Leaves the heading to take in _p.
+const _nearB = [];
+function wayClear(p, ux, uy, look) {
+  for (let s = 2.5; s <= look; s += 2.5) {
+    const x = p.x + ux * s, y = p.y + uy * s;
+    for (const b of _nearB) { const ex = x - b.x, ey = y - b.y; if (ex * ex + ey * ey < b.r * b.r && cellAt(b, x, y)) return false; }
+  }
+  return true;
+}
+function feelWay(p, ux, uy, d, dt) {
+  _nearB.length = 0;
+  for (const b of W.bodies) { const ex = p.x - b.x, ey = p.y - b.y, R0 = b.r + 13; if (ex * ex + ey * ey < R0 * R0) _nearB.push(b); }
+  const look = Math.min(d, 10);
+  if (!_nearB.length || wayClear(p, ux, uy, look)) { if (p.sideT > 0) p.sideT -= dt; else p.side = 0; return false; }
+  const first = p.side || (ux * p.y - uy * p.x > 0 ? 1 : -1);          // by default, round the side away from the station
+  for (let m = 0; m < 2; m++) for (let k = 1; k <= 5; k++) {
+    const sg = m ? -first : first, a = sg * k * 0.45, c = Math.cos(a), sn = Math.sin(a), vx = ux * c - uy * sn, vy = ux * sn + uy * c;
+    if (wayClear(p, vx, vy, Math.max(look, 5))) { p.side = sg; p.sideT = 1.2; _p[0] = vx; _p[1] = vy; return true; }
+  }
+  return false;
+}
 // fly towards a point, going round rocks that are in the way. own: the rock this pod is working on, which it may hug.
-function podFly(p, tx, ty, dt, own) {
+// feel: also feel the way past solid rock close by (Haulers, who go in among the rocks after chunks).
+function podFly(p, tx, ty, dt, own, feel) {
   const sp = podSpeed(p.role); let dx = tx - p.x, dy = ty - p.y; const d = Math.hypot(dx, dy) || 1e-6; dx /= d; dy /= d;
   let wx = dx, wy = dy;
   for (const b of W.bodies) {
@@ -432,7 +458,9 @@ function podFly(p, tx, ty, dt, own) {
     const proj = cx * dx + cy * dy; if (proj <= 0 || proj > d) continue;
     if (Math.abs(cross) < R0) { const k = (1 - Math.abs(cross) / R0) * 1.6; wx += -dy * sgn * k; wy += dx * sgn * k; }
   }
-  const wl = Math.hypot(wx, wy) || 1, slow = Math.min(1, d / 8), k = Math.min(1, 5 * dt);
+  let wl = Math.hypot(wx, wy) || 1;
+  if (feel && feelWay(p, wx / wl, wy / wl, d, dt)) { wx = _p[0]; wy = _p[1]; wl = 1; }
+  const slow = Math.min(1, d / 8), k = Math.min(1, 5 * dt);
   let ovx = 0, ovy = 0; if (own && d < 30) { const rx = tx - own.x, ry = ty - own.y; ovx = own.vx - own.va * ry; ovy = own.vy + own.va * rx; }
   p.vx += (wx / wl * sp * slow + ovx - p.vx) * k; p.vy += (wy / wl * sp * slow + ovy - p.vy) * k;
   p.x += p.vx * dt; p.y += p.vy * dt;
@@ -532,44 +560,120 @@ function cutterTick(p, dt) {
   }
 }
 
-function nearestChunk(p) {
-  let best = null, bd = 1e9; const mr = magnetR(), mr2 = mr * mr, lim = (WORK_R + 30) * (WORK_R + 30);
+// ---- haulers
+// A Hauler does not chase the nearest single chunk. Loose chunks are sorted into squares of the yard ("heaps"), and a
+// Hauler heads for the heap that will fill most of its basket for the least flying, leaving alone what other Haulers are
+// already going for. It gives up on a chunk it cannot get any nearer to, and marks it so nobody else wastes a trip.
+const HEAP = 14;
+const _heaps = new Map(); let _heapT = 0;
+const heapKey = (x, y) => ((Math.floor(x / HEAP) + 512) << 10) | (Math.floor(y / HEAP) + 512);
+function buildHeaps() {
+  _heaps.clear(); let any = false; for (const p of W.pods) if (p.role === 'hauler') { any = true; break; }
+  if (!any) return;
+  const mr = magnetR() + 2, mr2 = mr * mr, lim = (WORK_R + 30) * (WORK_R + 30);
   for (const ch of W.chunks) {
-    if (ch.dead || (ch.claim && ch.claim !== p.id && ch.claimT > W.t)) continue;
-    const d0 = ch.x * ch.x + ch.y * ch.y; if (d0 < mr2 || d0 > lim) continue;
-    const d = (ch.x - p.x) * (ch.x - p.x) + (ch.y - p.y) * (ch.y - p.y); if (d < bd) { bd = d; best = ch; }
+    if (ch.dead || ch.skipT > W.t) continue;
+    const d0 = ch.x * ch.x + ch.y * ch.y; if (d0 < mr2 || d0 > lim) continue;         // the hopper will draw it in, or it is too far out
+    const key = heapKey(ch.x, ch.y); let h = _heaps.get(key);
+    if (!h) { h = { key, n: 0, x: 0, y: 0, by: new Uint16Array(NM), claim: 0 }; _heaps.set(key, h); }
+    h.n++; h.x += ch.x; h.y += ch.y; h.by[ch.k]++;
   }
-  if (best) { best.claim = p.id; best.claimT = W.t + 3; }
-  return best;
+  for (const h of _heaps.values()) { h.x /= h.n; h.y /= h.n; }
+  const cap = basketSize();
+  for (const p of W.pods) if (p.role === 'hauler' && p.hk && p.st === 'idle') { const h = _heaps.get(p.hk); if (h) h.claim += cap - p.hold.length; }
 }
-function scoop(p, dt, cap) {
+// What a Hauler has been told to fetch (c.pick): 'near' is whatever is handiest, 'goal' is anything the goal still
+// needs, and an ore's id is that ore alone. An ore that is no longer part of the goal counts as 'goal'.
+function goalKinds() { const L = levelNow(), B = lightNow(); return L ? Object.keys(L.goals) : B ? Object.keys(B.need) : []; }
+function goalShort(id) { const L = levelNow(), B = lightNow(); return L ? (S.prog[id] || 0) < L.goals[id] : B ? (S.inv[id] || 0) < B.need[id] : false; }
+function pickOf(c) { const pk = c.pick || 'near'; return pk === 'near' || pk === 'goal' || goalKinds().includes(pk) ? pk : 'goal'; }
+function tidyPicks() { for (const c of S.crew) if (c.pick) c.pick = pickOf(c); }
+const _want = new Uint8Array(NM);
+// fills _want with a yes or no for each kind of chunk; false means anything will do
+function haulerWant(c) {
+  const pk = pickOf(c); if (pk === 'near') return false;
+  _want.fill(0); if (pk !== 'goal') { _want[MAT[pk].i] = 1; return true; }
+  let any = false; for (const id of goalKinds()) if (goalShort(id)) { _want[MAT[id].i] = 1; any = true; }
+  return any;
+}
+function findChunk(p, want, room) {
+  const home = Math.hypot(p.x, p.y);
+  for (let tries = 0; tries < 3; tries++) {
+    let best = null, bs = 0;
+    for (const h of _heaps.values()) {
+      let n = h.n; if (want) { n = 0; for (let k = 1; k < NM; k++) if (want[k]) n += h.by[k]; }
+      const own = h.key === p.hk, avail = n - h.claim + (own ? room : 0); if (avail <= 0) continue;
+      // most chunks for the least flying: out to the heap, and (counted lighter) the trip home from it
+      const sc = Math.min(avail, room) / (Math.hypot(h.x - p.x, h.y - p.y) + 0.35 * Math.hypot(h.x, h.y) + 15) * (own ? 1.3 : 1);
+      if (sc > bs) { bs = sc; best = h; }
+    }
+    if (best && best.key !== p.hk) { const o = _heaps.get(p.hk); if (o) o.claim = Math.max(0, o.claim - room); best.claim += room; }
+    p.hk = best ? best.key : 0; if (!best) return null;
+    let ch = null, bd = 1e18;
+    for (const c of W.chunks) {
+      if (c.dead || c.skipT > W.t || (want && !want[c.k]) || heapKey(c.x, c.y) !== best.key) continue;
+      const d = (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y); if (d < bd) { bd = d; ch = c; }
+    }
+    if (ch) return ch;
+    best.n = 0; best.by.fill(0); p.hk = 0;      // that heap has gone since it was counted: look again
+  }
+  return null;
+}
+function scoop(p, dt, cap, want) {
   const R = scoopR(), R2 = R * R;
   for (const ch of W.chunks) {
-    if (ch.dead) continue;
+    if (ch.dead || (want && !want[ch.k])) continue;
     const dx = p.x - ch.x, dy = p.y - ch.y, d2 = dx * dx + dy * dy; if (d2 > R2) continue;
     if (p.hold.length >= cap) return;
     if (d2 < 6.5) { p.hold.push(ch.k); ch.dead = true; EV.push({ t: 'scoop', x: ch.x, y: ch.y, k: ch.k }); }
-    else { const d = Math.sqrt(d2), damp = 1 - 3 * dt; ch.vx = ch.vx * damp + dx / d * 60 * dt + p.vx * 3 * dt; ch.vy = ch.vy * damp + dy / d * 60 * dt + p.vy * 3 * dt; }
+    else { const d = Math.sqrt(d2), damp = 1 - 3 * dt; ch.vx = ch.vx * damp + dx / d * 60 * dt + p.vx * 3 * dt; ch.vy = ch.vy * damp + dy / d * 60 * dt + p.vy * 3 * dt; ch.pullT = W.t + 0.12; }
   }
 }
+// nothing to fetch: wait beside whichever rock is being cut hardest, on its station side, so the next chunks are close
+function haulWait(p, dt) {
+  let best = null, bc = 0; for (const b of W.bodies) if (b.cutP > bc && !b.dead) { bc = b.cutP; best = b; }
+  if (!best) { podIdle(p, dt); return; }
+  const d = Math.hypot(best.x, best.y) || 1, k = (best.r + 11) / d, a = p.id * 1.7;
+  podFly(p, best.x * (1 - k) + Math.cos(a) * 5, best.y * (1 - k) + Math.sin(a) * 5, dt, null, true);
+}
 function haulerTick(p, dt) {
-  const cap = basketSize();
+  const cap = basketSize(); let want = haulerWant(p.c) ? _want : null; if (p.fall) want = null;
   if (p.st === 'home' || p.st === 'unload') {
     const d = Math.hypot(p.x, p.y) || 1;
-    podFly(p, p.x / d * (ST_R + 3), p.y / d * (ST_R + 3), dt, null);
-    if (p.st === 'home') { if (p.hold.length < cap) scoop(p, dt, cap); if (d < ST_R + 7) { p.st = 'unload'; p.un = 0.2; } return; }
+    podFly(p, p.x / d * (ST_R + 3), p.y / d * (ST_R + 3), dt, null, true);
+    if (p.st === 'home') { if (p.hold.length < cap) scoop(p, dt, cap, want); if (d < ST_R + 7) { p.st = 'unload'; p.un = 0.15; } return; }
     if (S.bonk > 0) return;                    // the hopper is jammed
     p.un -= dt;
-    while (p.un <= 0 && p.hold.length) { collect(p.hold.pop(), p.x, p.y); p.c.n++; p.un += 0.07; }
-    if (!p.hold.length) { p.st = 'idle'; p.t = 0; }
+    while (p.un <= 0 && p.hold.length) { collect(p.hold.pop(), p.x, p.y); p.c.n++; p.un += Math.min(0.07, 0.9 / cap); }
+    if (!p.hold.length) { p.st = 'idle'; p.t = 0; p.ch = null; }
     return;
   }
-  if (p.hold.length >= cap) { p.st = 'home'; p.ch = null; return; }
+  if (p.hold.length >= cap) { p.st = 'home'; p.ch = null; p.hk = 0; return; }
   p.t -= dt;
-  if (!p.ch || p.ch.dead || p.t <= 0) { p.t = 0.5; p.ch = nearestChunk(p); }
-  if (!p.ch) { if (p.hold.length) p.st = 'home'; else podIdle(p, dt); return; }
-  podFly(p, p.ch.x, p.ch.y, dt, null);
-  scoop(p, dt, cap);
+  if (!p.ch || p.ch.dead || p.ch.skipT > W.t || p.t <= 0) {
+    p.t = 0.5; const was = p.ch, room = cap - p.hold.length; want = haulerWant(p.c) ? _want : null;
+    let ch = findChunk(p, want, room); p.fall = false;
+    if (!ch && want) { ch = findChunk(p, null, room); p.fall = !!ch; want = null; }      // none of that kind about: take what there is
+    if (ch !== was) { p.pd = 1e9; p.pt = 0; p.pl = 0; p.ax = p.x; p.ay = p.y; }
+    p.ch = ch;
+  }
+  const ch = p.ch;
+  if (!ch) { if (p.hold.length) { p.st = 'home'; p.hk = 0; } else haulWait(p, dt); return; }
+  const dx = ch.x - p.x, dy = ch.y - p.y, d = Math.hypot(dx, dy);
+  // half full, and the next chunk is farther off than home: drop this load first
+  if (p.hold.length >= cap * 0.5 && d > Math.hypot(p.x, p.y) + 20) { p.st = 'home'; p.ch = null; p.hk = 0; return; }
+  // not getting any nearer? It is walled in or wedged: leave it, and mark it so nobody else tries for a while
+  // (hanging about one spot for a couple of seconds, or twelve seconds of flying round with nothing to show for it).
+  // It is left alone for longer each time that happens.
+  if (d < p.pd - 1) { p.pd = d; p.pt = 0; p.pl = 0; p.ax = p.x; p.ay = p.y; }
+  else {
+    if ((p.x - p.ax) * (p.x - p.ax) + (p.y - p.ay) * (p.y - p.ay) > 30) { p.ax = p.x; p.ay = p.y; p.pt = 0; }
+    p.pt += dt; p.pl += dt;
+    if (p.pt > 2.5 || p.pl > 12) { ch.skipN = (ch.skipN || 0) + 1; ch.skipT = W.t + Math.min(240, 15 * Math.pow(2, ch.skipN)); S.skips = (S.skips || 0) + 1; p.ch = null; p.t = 0; p.pt = 0; p.pl = 0; return; }
+  }
+  const lead = Math.min(1.2, d / podSpeed('hauler'));      // aim where a drifting chunk will be
+  podFly(p, ch.x + ch.vx * lead, ch.y + ch.vy * lead, dt, null, true);
+  scoop(p, dt, cap, want);
 }
 
 // ---- towing and mooring
@@ -729,7 +833,8 @@ function popperTick(p, dt) {
 }
 
 function podTick(dt) {
-  for (const b of W.bodies) { b.cut = 0; b.tugs.length = 0; b.held = 0; }
+  for (const b of W.bodies) { b.cutP = b.cut; b.cut = 0; b.tugs.length = 0; b.held = 0; }
+  _heapT -= dt; if (_heapT <= 0) { _heapT = 0.25; buildHeaps(); }
   for (const p of W.pods) if (p.role === 'tug' && p.b && !p.b.dead) { p.slot = p.b.tugs.length; p.b.tugs.push(p); }
   for (const p of W.pods) {
     if (p.role === 'cutter' || p.role === 'borer') cutterTick(p, dt);
@@ -777,7 +882,7 @@ const levelNow = () => LEVELS[S.lvl - 1] || null;
 function checkLevel() {
   const L = levelNow(); if (!L) return;
   for (const k in L.goals) if ((S.prog[k] || 0) < L.goals[k]) return;
-  S.lvl++; S.prog = {}; S.coins += L.coins; S.earned += L.coins;
+  S.lvl++; S.prog = {}; S.coins += L.coins; S.earned += L.coins; tidyPicks();
   EV.push({ t: 'level', lvl: S.lvl, coins: L.coins, name: L.name });
 }
 const lightNow = () => (!levelNow() && LIGHT[S.light]) || null;
@@ -785,7 +890,7 @@ function canLight() { const L = lightNow(); if (!L || S.coins < L.coins) return 
 function buildLight() {
   if (!canLight()) return false; const L = lightNow();
   S.coins -= L.coins; for (const k in L.need) S.inv[k] -= L.need[k];
-  S.light++; if (S.light >= LIGHT.length) S.won = true;
+  S.light++; if (S.light >= LIGHT.length) S.won = true; tidyPicks();
   EV.push({ t: 'light', stage: S.light, name: L.name }); return true;
 }
 // a share of the usual haul for the time the game was closed: half pace, two hours at most
@@ -851,7 +956,7 @@ function update(dt) {
 
 // ---------------------------------------------------------------- new game, saving
 function newGame(slot, demo) {
-  _bid = 1; _rate = {}; _rateT = 0; AWAY = null;
+  _bid = 1; _rate = {}; _rateT = 0; AWAY = null; _heapT = 0;
   S = { v: 2, slot, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
     spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now() };
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.t = 0; EV.length = 0; POKE.on = false; POKE.w = 0;

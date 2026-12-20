@@ -12,6 +12,9 @@ The best rocks turn slowly in the deep belt. Tap one and send Tugs for it: one T
 several together bring it home far sooner. Scouts show what is inside, Borers drill off the Hard Husk that later
 rocks wear, and Poppers crack a rock into pieces.
 
+Haulers work the yard heap by heap rather than chasing single chunks, and give up on a chunk they cannot reach. In
+Crew, each Hauler can be told what to fetch first: the nearest chunks, whatever the goal still needs, or one ore.
+
 Plain canvas JavaScript, no libraries and no asset files: every picture is drawn in code.
 
 ## Run it
@@ -39,6 +42,7 @@ Add `?dev=8` to the address to run the belt eight times faster.
     node dev/run-bot.js 14     # the autoplayer plays up to 14 game hours and reports when each level fell
     node dev/cut-test.js       # cut lines split rocks; a save loads back the same
     node dev/feature-test.js   # towing speeds, Hard Husk, Pops, saves old and new
+    node dev/haul-test.js      # how fast four Haulers clear a strewn yard, and whether any get stuck
     node dev/diag.js 4         # plays to hour 4, then reports what every pod spends its time on
 
 The bot never rests, so read its hours as a floor for a person.

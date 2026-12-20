@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — the numbers: ores, levels, crew, upgrades, and the Belt Beacon.
 'use strict';
 
-const VERSION = '0.2';
+const VERSION = '0.3';
 const SAVE_KEY = s => 'minifolk_meteor_mines_save_' + s;
 const SETTINGS_KEY = 'minifolk_meteor_mines_settings';
 const SLOTS = [1, 2, 3];
