@@ -1,0 +1,1 @@
+let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s.slice(0,s.lastIndexOf('took')));for(const l of j.levels)console.log(JSON.stringify(l));console.log(JSON.stringify(j.end));console.log(s.slice(s.lastIndexOf('took')))})

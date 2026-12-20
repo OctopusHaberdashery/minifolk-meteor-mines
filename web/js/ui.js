@@ -1,0 +1,346 @@
+// Minifolk Meteor Mines — everything you tap: the title, the bar along the top, the panels, and pointing at rocks.
+'use strict';
+
+const $ = id => document.getElementById(id);
+const IS_PC = !!(window.matchMedia && matchMedia('(pointer:fine)').matches) && !/Mobi|Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+const UI = { inGame: false, paused: false, panel: null, cut: false, last: {}, hintK: null, hintT: 0, goneT: 0 };
+let SET = { sound: 0.7, music: 0.5, quality: null, showFps: false, lastSlot: 0, keepAwake: true, autosave: 20 };
+
+function loadSettings() {
+  try { Object.assign(SET, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) { }
+  if (!QUALITY[SET.quality]) SET.quality = IS_PC ? 'high' : 'med';
+}
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(SET)); } catch (e) { } }
+function applySettings() { AUDIO.volumes(); $('fps').classList.toggle('hidden', !SET.showFps); }
+
+const ico = (k, cls) => '<img class="ico ' + (cls || '') + '" src="' + iconURL(k) + '" alt="">';
+const coin = n => '<span class="cost">' + ico('coin', 'sm') + fmt(n) + '</span>';
+function toast(msg, bad, icon) {
+  const el = document.createElement('div'); el.className = 'toast' + (bad ? ' bad' : ''); el.innerHTML = (icon ? ico(icon) : '') + '<span>' + msg + '</span>';
+  const box = $('toasts'); box.appendChild(el); while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), 3600);
+}
+function banner(title, sub, icon) {
+  const el = document.createElement('div'); el.className = 'banner big'; el.innerHTML = ico(icon, 'xl') + '<div><b>' + title + '</b><span>' + sub + '</span></div>';
+  $('fxl').appendChild(el); setTimeout(() => el.remove(), 2500);
+}
+function modal(html) { $('modal').innerHTML = '<div class="mbox">' + html + '</div>'; $('modal').classList.remove('hidden'); }
+function closeModal() { $('modal').classList.add('hidden'); $('modal').innerHTML = ''; }
+
+// ---------------------------------------------------------------- title
+function buildTitleMenu() {
+  const last = SET.lastSlot && peekSlot(SET.lastSlot), any = SLOTS.some(s => peekSlot(s));
+  $('mainMenu').innerHTML = (last ? '<button class="btn green" data-act="load" data-arg="' + SET.lastSlot + '">Continue</button>' : '') +
+    '<button class="btn' + (last ? '' : ' green') + '" data-act="slots">' + (any ? 'Outfits' : 'New outfit') + '</button>' +
+    '<button class="btn" data-act="settings">Settings</button><button class="btn" data-act="help">How to play</button>';
+  $('logoMinifolks').innerHTML = [['cutter', 'apple'], ['hauler', 'lemon'], ['tug', 'plum'], ['cutter', 'carrot'], ['hauler', 'lettuce']].map(a => '<img src="' + podURL(a[0], a[1]) + '" alt="">').join('');
+}
+function openSlots() {
+  let h = '<h2>Your outfits</h2>';
+  for (const s of SLOTS) {
+    const i = peekSlot(s);
+    h += '<div class="card slot">' + (i
+      ? ico('cutter', 'lg') + '<div class="grow"><div class="t">Outfit ' + s + ' · Level ' + i.lvl + (i.won ? ' ★' : '') + '</div><div class="s">' + fmt(i.coins) + ' coins · ' + i.crew + ' Minifolk · ' + fmtTime(i.time) + ' played</div></div>' +
+        '<button class="btn green sm" data-act="load" data-arg="' + s + '">Play</button><button class="btn red sm" data-act="del" data-arg="' + s + '">✕</button>'
+      : ico('star', 'lg') + '<div class="grow"><div class="t">Outfit ' + s + '</div><div class="s">An empty berth.</div></div><button class="btn green sm" data-act="new" data-arg="' + s + '">Start</button>') + '</div>';
+  }
+  modal(h + '<div class="btns"><button class="btn" data-act="closeModal">Back</button></div>');
+}
+function openSettings() {
+  const qb = Object.keys(QUALITY).filter(k => k !== 'ultra' || IS_PC).map(k => '<button class="' + (SET.quality === k ? 'on' : '') + '" data-act="setq" data-arg="' + k + '">' + QUALITY[k].name + '</button>').join('');
+  modal('<h2>Settings</h2>' +
+    '<div class="setrow"><span>Sounds</span><input type="range" min="0" max="100" value="' + Math.round(SET.sound * 100) + '" data-set="sound"></div>' +
+    '<div class="setrow"><span>Music</span><input type="range" min="0" max="100" value="' + Math.round(SET.music * 100) + '" data-set="music"></div>' +
+    '<div class="setrow"><span>Picture</span><div class="toggle">' + qb + '</div></div>' +
+    '<p class="s">Finer pictures cut the rocks into smaller pixels, with more dust and a glow. Chunky is easiest on a battery.</p>' +
+    '<div class="setrow"><span>Frame counter</span><div class="toggle"><button class="' + (SET.showFps ? 'on' : '') + '" data-act="fps" data-arg="1">On</button><button class="' + (SET.showFps ? '' : 'on') + '" data-act="fps" data-arg="">Off</button></div></div>' +
+    '<div class="btns"><button class="btn green" data-act="closeModal">Done</button></div>');
+}
+function openHelp() {
+  const hold = IS_PC ? 'Hold the mouse button' : 'Hold a finger';
+  modal('<h2>How to play</h2><div class="p" style="text-align:left">' +
+    '<p><b>Break rocks.</b> ' + hold + ' on a rock and the station\'s Poker chips it away. Every rock is made of little cells, and whatever you cut loose really does drift off.</p>' +
+    '<p><b>Bring chunks home.</b> Chunks that reach the station are yours. Haulers fetch the strays; Cutters keep cutting while you rest; Tugs park drifting rocks before they get away.</p>' +
+    '<p><b>Mind the pieces.</b> Cut a rock right through and it comes apart, each piece keeping the spin it had. A piece that hits the station jams the hopper for a while.</p>' +
+    '<p><b>Grow the outfit.</b> Meet a level\'s goals to open new ores, new jobs and new tools. Sell what you haul at the Moon Market, where prices wander.</p>' +
+    '<p>' + (IS_PC ? 'Drag empty space to look around and roll the wheel to zoom.' : 'Drag empty space to look around and pinch to zoom.') + '</p>' +
+    '</div><div class="btns"><button class="btn green" data-act="closeModal">Got it</button></div>');
+}
+function awayNote() {
+  if (!AWAY || !AWAY.got || !UI.inGame) { AWAY = null; return; }
+  modal('<h2>While you were away</h2><p class="p">The crew kept at it for ' + fmtTime(Math.min(AWAY.sec, 7200)) + ', at an easy pace.</p><div>' +
+    Object.keys(AWAY.got).map(k => '<span class="chip">' + ico(k, 'sm') + '+' + fmt(AWAY.got[k]) + '</span>').join('') +
+    '</div><div class="btns"><button class="btn green" data-act="closeModal">Lovely</button></div>');
+  AWAY = null; UI.last = {};
+}
+
+// ---------------------------------------------------------------- the bar along the top, and the tools
+const TOOLS = [
+  { id: 'crew', name: 'Crew', ico: 'cutter', act: 'panel' }, { id: 'shop', name: 'Workshop', ico: 'shop', act: 'panel' }, { id: 'hold', name: 'Hold', ico: 'hold', act: 'panel' },
+  { id: 'cut', name: 'Cut', ico: 'cut', act: 'cut' }, { id: 'fit', name: 'Centre', ico: 'fit', act: 'fit' },
+];
+function buildHud() {
+  $('hCoins').innerHTML = ico('coin') + '<span class="n" id="hCoinN">0</span>';
+  $('hMenu').innerHTML = ico('gear');
+  $('toolbar').innerHTML = TOOLS.map(t => '<button class="btn tool" id="tool_' + t.id + '" data-act="' + t.act + '" data-arg="' + t.id + '">' + ico(t.ico) + '<span>' + t.name + '</span></button>').join('');
+  UI.last = {}; UI.hintK = null; $('hint').classList.add('hidden');
+}
+function goalHTML() {
+  const req = (k, n, of) => '<div class="req">' + ico(k) + '<span class="n">' + fmt(Math.min(n, of)) + '/' + fmt(of) + '</span><div class="bar' + (n >= of ? ' gold' : '') + '"><i style="width:' + Math.min(100, n / of * 100) + '%"></i></div></div>';
+  const L = levelNow();
+  if (L) return '<div class="gt">' + ico('star') + '<span>Level ' + S.lvl + ' · ' + L.name + '</span></div><div class="reqs">' + Object.keys(L.goals).map(k => req(k, S.prog[k] || 0, L.goals[k])).join('') + '</div>';
+  const B = lightNow();
+  if (B) return '<div class="gt">' + ico('beacon') + '<span>Belt Beacon · ' + B.name + '</span></div><div class="reqs">' + Object.keys(B.need).map(k => req(k, S.inv[k] || 0, B.need[k])).join('') + req('coin', S.coins, B.coins) + '</div>';
+  return '<div class="gt">' + ico('beacon') + '<span>The Belt Beacon is lit!</span></div>';
+}
+function updateHud(dt) {
+  const L = UI.last, c = Math.floor(S.coins);
+  if (L.coins !== c) { $('hCoinN').textContent = fmt(c); L.coins = c; }
+  const lv = levelNow(), B = lightNow();
+  const gk = S.lvl + '|' + S.light + '|' + (lv ? Object.keys(lv.goals).map(k => S.prog[k] || 0).join(',') : B ? Object.keys(B.need).map(k => S.inv[k] || 0).join(',') + (S.coins >= B.coins) : '');
+  if (L.goal !== gk) { $('hGoal').innerHTML = goalHTML(); L.goal = gk; }
+  const ak = (S.bonk > 0 ? Math.ceil(S.bonk) : 0) + '|' + (canLight() ? 1 : 0);
+  if (L.alerts !== ak) {
+    $('hAlerts').innerHTML = (S.bonk > 0 ? '<div class="pill alert bad">' + ico('warn') + 'Hopper jammed · ' + Math.ceil(S.bonk) + 's</div>' : '') +
+      (canLight() ? '<button class="pill alert big" data-act="panel" data-arg="goals">' + ico('beacon') + 'Beacon stage ready</button>' : '');
+    L.alerts = ak;
+  }
+  const tk = (UI.cut ? 1 : 0) + '|' + (S.lvl >= CUT_LVL ? 1 : 0) + '|' + UI.panel;
+  if (L.tools !== tk) {
+    const cb = $('tool_cut'); cb.classList.toggle('on', UI.cut); cb.classList.toggle('poor', S.lvl < CUT_LVL);
+    for (const t of TOOLS) if (t.act === 'panel') $('tool_' + t.id).classList.toggle('on', UI.panel === t.id);
+    L.tools = tk;
+  }
+  hintTick(dt);
+}
+// a word from the foreman, one thing at a time
+function hintTick(dt) {
+  let k = null, t = '';
+  if (!S.seen.h1) { if (S.poked >= 12) S.seen.h1 = 1; else { k = 'h1'; t = (IS_PC ? 'Hold the mouse button' : 'Hold a finger') + ' on the rock. The station\'s <b>Poker</b> will chip it into chunks.'; } }
+  if (!k && S.seen.h1 && !S.seen.h2) { k = 'h2'; t = 'Chunks that drift into the station are yours. Your <b>Hauler</b> fetches the strays, and your <b>Cutter</b> keeps chipping while you rest.'; }
+  else if (!k && !S.seen.h3 && S.seen.h2 && S.crew.length < crewCap() && S.coins >= hireCost('hauler')) { k = 'h3'; t = 'You can afford another pair of hands. Open <b>Crew</b> to hire, or the <b>Workshop</b> to sharpen the tools.'; }
+  else if (!k && !S.seen.h4 && S.lvl >= 2) { k = 'h4'; t = '<b>Tugs</b> are in. A Tug catches a drifting rock and parks it by the station. Rocks nobody parks drift off.'; }
+  else if (!k && !S.seen.h5 && S.lvl >= CUT_LVL) { k = 'h5'; t = 'New tool: <b>Cut</b>. Tap it, then drag across a rock to show the Cutters where to slice. Mind which way the halves tumble!'; }
+  const el = $('hint');
+  if (k !== UI.hintK) {
+    UI.hintK = k; UI.hintT = 0;
+    if (k) { el.innerHTML = '<img class="who" src="' + podURL('tug', 'fig') + '" alt=""><span class="x" data-act="hintx">✕</span><b>Foreman Fig</b><br>' + t; el.classList.remove('hidden'); } else el.classList.add('hidden');
+  } else if (k) { UI.hintT += dt; if (k !== 'h1' && UI.hintT > 22) S.seen[k] = 1; }
+}
+
+// ---------------------------------------------------------------- panels
+function unlocksAt(lvl) {
+  const out = [];
+  for (const m of MATS) if (m && m.lvl === lvl && lvl > 1) out.push('Now in the rocks: ' + m.name + '.');
+  for (const r of ROLE_ORDER) if (ROLES[r].lvl === lvl && lvl > 1) out.push('You can hire ' + ROLES[r].plural + '.');
+  for (const u of UPG) if (u.lvl === lvl && lvl > 1) out.push('New in the Workshop: ' + u.name + '.');
+  if (lvl === CUT_LVL) out.push('New tool: Cut lines.');
+  if (lvl === LEVELS.length + 1) out.push('The crew can start on the Belt Beacon.');
+  return out;
+}
+const PAN = {
+  crew: {
+    ico: 'cutter', title: 'Crew', sub: () => S.crew.length + ' of ' + crewCap() + ' bunks filled',
+    body() {
+      let h = ''; const full = S.crew.length >= crewCap();
+      for (const r of ROLE_ORDER) {
+        const Ro = ROLES[r], lock = S.lvl < Ro.lvl, cost = hireCost(r);
+        h += '<div class="card' + (lock ? ' locked' : '') + '"><div class="row">' + ico(r, 'lg') + '<div class="grow"><div class="t">' + Ro.name + ' <span class="s">× ' + roleCount(r) + '</span></div><div class="s">' + (lock ? 'Opens at level ' + Ro.lvl + '.' : Ro.desc) + '</div></div>' +
+          (lock ? '' : '<button class="btn green sm" data-act="hire" data-arg="' + r + '"' + (full ? '' : ' data-cost="' + cost + '"') + '>' + (full ? 'No bunk free' : 'Hire ' + coin(cost)) + '</button>') + '</div></div>';
+      }
+      h += '<div class="sec">The Minifolk</div>';
+      for (const c of S.crew) h += '<div class="card"><div class="row"><img class="ico lg" src="' + podURL(c.role, c.head) + '" alt=""><div class="grow"><div class="t">' + esc(c.name) + '</div><div class="s">' + ROLES[c.role].name + ' · <span data-live="crew:' + c.id + '"></span></div></div></div></div>';
+      return h;
+    },
+  },
+  shop: {
+    ico: 'shop', title: 'Workshop', sub: () => 'Better tools for the same Minifolk',
+    body() {
+      let h = '';
+      for (const u of UPG) {
+        const lock = S.lvl < u.lvl, lv = upLvl(u.id), cost = upCost(u.id);
+        h += '<div class="card' + (lock ? ' locked' : '') + '"><div class="row">' + ico(u.id, 'lg') + '<div class="grow"><div class="t">' + u.name + ' <span class="s">' + lv + '/' + u.max + '</span></div><div class="s">' + (lock ? 'Opens at level ' + u.lvl + '.' : u.desc) + '</div>' +
+          '<div class="bar"><i style="width:' + (lv / u.max * 100) + '%"></i></div></div>' + (lock ? '' : lv >= u.max ? '<span class="chip ok">Done</span>' : '<button class="btn green sm" data-act="up" data-arg="' + u.id + '" data-cost="' + cost + '">' + coin(cost) + '</button>') + '</div></div>';
+      }
+      return h;
+    },
+  },
+  hold: {
+    ico: 'hold', title: 'Hold', sub: () => 'Sell to the Moon Market',
+    body() {
+      let h = '<p class="p">Prices at the Moon Market wander. Sell when the arrow points up, or set a thing to <b>Auto</b> and it sells itself as it comes in.</p>';
+      for (let k = 1; k < NM; k++) {
+        const m = MATS[k]; if (m.lvl > S.lvl && !S.got[m.id]) continue;
+        h += '<div class="card"><div class="row">' + ico(m.id, 'lg') + '<div class="grow"><div class="t">' + m.name + '</div><div class="s"><span class="n" data-live="inv:' + m.id + '"></span> in the hold · <span class="n" data-live="price:' + m.id + '"></span> each</div></div>' +
+          '<button class="btn sm' + (S.auto[m.id] ? ' on' : '') + '" data-act="auto" data-arg="' + m.id + '">Auto</button><button class="btn gold sm" data-act="sell" data-arg="' + m.id + '">Sell</button></div></div>';
+      }
+      return h + '<div class="btns"><button class="btn gold" data-act="sellAll">Sell everything · ' + ico('coin', 'sm') + '<span data-live="worth"></span></button></div>' + (lightNow() ? '<p class="s" style="text-align:center">Sell everything keeps back what the next Beacon stage needs.</p>' : '');
+    },
+  },
+  goals: {
+    ico: 'star', title: 'Goals', sub: () => levelNow() ? 'Level ' + S.lvl + ' of ' + LEVELS.length : S.won ? 'All done, and still digging' : 'The Belt Beacon',
+    body() {
+      let h = ''; const L = levelNow();
+      const bar = (k, n, of) => '<div class="hbar">' + ico(k) + '<span class="nm">' + (MAT[k] ? MAT[k].name : 'Coins') + '</span><div class="bar big' + (n >= of ? ' gold' : '') + '"><i style="width:' + Math.min(100, n / of * 100) + '%"></i></div><span class="v n">' + fmt(Math.min(n, of)) + '/' + fmt(of) + '</span></div>';
+      if (L) {
+        h += '<div class="card"><div class="t">' + L.name + '</div><div class="s">Bring these home to reach level ' + (S.lvl + 1) + '. Reward: ' + coin(L.coins) + '</div>' + Object.keys(L.goals).map(k => bar(k, S.prog[k] || 0, L.goals[k])).join('') + '</div>';
+        const u = unlocksAt(S.lvl + 1); if (u.length) h += '<div class="sec">Level ' + (S.lvl + 1) + ' brings</div><div class="card">' + u.map(t => '<div class="s">' + t + '</div>').join('') + '</div>';
+      }
+      h += '<div class="sec">The Belt Beacon</div>';
+      if (L) h += '<p class="p">When the last level is done, the crew can build a beacon on the station roof to light the whole belt. It is built from what is in the hold, so do not sell quite everything.</p>';
+      LIGHT.forEach((B, i) => {
+        const done = i < S.light, now = !L && i === S.light;
+        h += '<div class="card' + (done ? ' sel' : now ? '' : ' locked') + '"><div class="row">' + ico('beacon', 'lg') + '<div class="grow"><div class="t">' + (i + 1) + '. ' + B.name.replace(/^the /, 'The ') + (done ? ' ✓' : '') + '</div>' +
+          (now ? Object.keys(B.need).map(k => bar(k, S.inv[k] || 0, B.need[k])).join('') + bar('coin', S.coins, B.coins) : '<div class="s">' + Object.keys(B.need).map(k => fmt(B.need[k]) + ' ' + MAT[k].name).join(', ') + ' and ' + fmt(B.coins) + ' coins</div>') + '</div>' +
+          (now ? '<button class="btn green sm' + (canLight() ? '' : ' poor') + '" data-act="light">Build</button>' : '') + '</div></div>';
+      });
+      h += '<div class="sec">Logbook</div><div class="tiles">' + [['Chunks home', Object.keys(S.got).reduce((a, k) => a + S.got[k], 0)], ['Rocks split', S.splits], ['Coins earned', S.earned], ['Chunks lost', S.lost], ['Bonks', S.bonks], ['Time played', fmtTime(S.playTime)]]
+        .map(a => '<div class="tile"><b>' + (typeof a[1] === 'number' ? fmt(a[1]) : a[1]) + '</b>' + a[0] + '</div>').join('') + '</div>';
+      return h;
+    },
+  },
+};
+function openPanel(n) { UI.panel = n; $('panel').classList.remove('hidden'); document.body.classList.add('panel-open'); renderPanel(); }
+function closePanel() { UI.panel = null; $('panel').classList.add('hidden'); document.body.classList.remove('panel-open'); }
+function renderPanel() {
+  const P = PAN[UI.panel]; if (!P) return;
+  const el = $('panel'), sc = el.querySelector('.pb'), st = sc ? sc.scrollTop : 0;
+  el.innerHTML = '<div class="ph">' + ico(P.ico) + '<h2>' + P.title + '<small>' + P.sub() + '</small></h2><button class="btn close" data-act="close">✕</button></div><div class="pb">' + P.body() + '</div>';
+  el.querySelector('.pb').scrollTop = st; liveTick();
+}
+// the numbers in an open panel keep up with the game without the buttons being rebuilt under your finger
+function liveTick() {
+  if (!UI.inGame || !UI.panel) return;
+  const el = $('panel');
+  for (const b of el.querySelectorAll('[data-cost]')) b.classList.toggle('poor', S.coins < +b.dataset.cost);
+  for (const s of el.querySelectorAll('[data-live]')) {
+    const a = s.dataset.live.split(':'); let t = '';
+    if (a[0] === 'inv') t = fmt(S.inv[a[1]] || 0);
+    else if (a[0] === 'price') { const up = priceTrend(a[1]) > 0; t = price(a[1]).toFixed(1) + (up ? ' <span style="color:#3f7f25">▲</span>' : ' <span style="color:#b03a2a">▼</span>'); }
+    else if (a[0] === 'worth') { let w = 0; const B = lightNow(); for (let k = 1; k < NM; k++) { const id = MATS[k].id; w += Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0)) * price(id); } t = fmt(w); }
+    else if (a[0] === 'crew') { const c = S.crew.find(x => x.id === +a[1]); if (c) t = fmt(c.n) + ' ' + ROLES[c.role].did; }
+    if (s.innerHTML !== t) s.innerHTML = t;
+  }
+}
+
+// ---------------------------------------------------------------- what the buttons do
+const ACT = {
+  load(s) { closeModal(); startGame(+s, false); },
+  new(s) { closeModal(); startGame(+s, true); },
+  slots() { openSlots(); },
+  del(s) { modal('<h2>Scrap outfit ' + s + '?</h2><p class="p">The whole outfit goes, and it cannot be brought back.</p><div class="btns"><button class="btn red" data-act="delYes" data-arg="' + s + '">Scrap it</button><button class="btn" data-act="slots">Keep it</button></div>'); },
+  delYes(s) { deleteSlot(+s); if (SET.lastSlot === +s) { SET.lastSlot = 0; saveSettings(); } buildTitleMenu(); openSlots(); },
+  settings() { openSettings(); },
+  help() { openHelp(); },
+  closeModal() { closeModal(); if (UI.inGame) UI.paused = false; },
+  menu() {
+    UI.paused = true; POKE.on = false;
+    modal('<h2>Paused</h2><div class="menu" style="margin:0 auto"><button class="btn green" data-act="closeModal">Back to the belt</button><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="help">How to play</button><button class="btn" data-act="quit">Save and leave</button></div>');
+  },
+  quit() { saveGame(); closeModal(); toTitle(); },
+  panel(n) { if (UI.panel === n) closePanel(); else openPanel(n); },
+  close() { closePanel(); },
+  hire(r) {
+    if (S.crew.length >= crewCap()) { AUDIO.ui('no'); toast('Every bunk is taken. Add Bunk Beds in the Workshop.', true, 'bunk'); return; }
+    const c = hire(r);
+    if (!c) { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); return; }
+    AUDIO.ui('buy'); toast(esc(c.name) + ' has joined as a ' + ROLES[r].name + '.', false, r); renderPanel();
+  },
+  up(id) { if (buyUp(id)) { AUDIO.ui('buy'); renderPanel(); } else { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); } },
+  sell(id) { const c = sell(id); if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick(); },
+  sellAll() {
+    const B = lightNow(); let c = 0;
+    for (let k = 1; k < NM; k++) { const id = MATS[k].id, keep = B && B.need[id] || 0; c += sell(id, Math.max(0, (S.inv[id] || 0) - keep)); }
+    if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick();
+  },
+  auto(id) { S.auto[id] = !S.auto[id]; if (S.auto[id]) sell(id); AUDIO.ui('tap'); renderPanel(); },
+  cut() {
+    if (S.lvl < CUT_LVL) { AUDIO.ui('no'); toast('Cut lines open at level ' + CUT_LVL + '.', true, 'cut'); return; }
+    UI.cut = !UI.cut; AUDIO.ui('tap');
+    if (UI.cut) toast('Drag across a rock to mark a cut. Tap a rock to rub its lines out.', false, 'cut');
+  },
+  fit() { fitView(); AUDIO.ui('tap'); },
+  light() { if (buildLight()) AUDIO.ui('buy'); else { AUDIO.ui('no'); toast('The crew need everything on the list first.', true, 'beacon'); } },
+  setq(q) { SET.quality = q; saveSettings(); resizeView(); openSettings(); },
+  fps(v) { SET.showFps = !!v; saveSettings(); applySettings(); openSettings(); },
+  hintx() { if (UI.hintK) S.seen[UI.hintK] = 1; },
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-act]'); if (!el) return;
+  const f = ACT[el.dataset.act]; if (!f) return;
+  AUDIO.unlock(); f(el.dataset.arg, el);
+});
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.set; if (!k) return;
+  SET[k] = +e.target.value / 100; AUDIO.unlock(); AUDIO.volumes(); saveSettings();
+});
+
+function uiEvent(e) {
+  if (e.t === 'level') {
+    const L = levelNow();
+    banner('Level ' + e.lvl + '!', '+' + fmt(e.coins) + ' coins · ' + (L ? L.name : 'on to the Belt Beacon'), 'star');
+    unlocksAt(e.lvl).forEach((t, i) => setTimeout(() => { if (UI.inGame) toast(t, false, 'star'); }, 2500 + i * 1100));
+    UI.last = {}; if (UI.panel) renderPanel(); saveGame();
+  }
+  else if (e.t === 'bonk') toast('Bonk! A rock has knocked the hopper skew. No unloading until it is set straight.', true, 'warn');
+  else if (e.t === 'gone') { if (W.t > UI.goneT) { UI.goneT = W.t + 120; toast('A rock drifted off with ore still in it.' + (S.lvl >= 2 && !roleCount('tug') ? ' A Tug would have caught it.' : ''), false, 'warn'); } }
+  else if (e.t === 'split') { if (!S.seen.split && e.n >= 20) { S.seen.split = 1; toast('Crack! The rock has come apart, and each piece keeps the spin it had.', false, 'cut'); } }
+  else if (e.t === 'light') {
+    banner(S.won ? 'The Belt Beacon is lit!' : 'Beacon: ' + e.name + ' is up', S.won ? 'Every Minifolk in the belt can see the way home.' : 'Stage ' + e.stage + ' of ' + LIGHT.length, 'beacon');
+    UI.last = {}; if (UI.panel) renderPanel(); saveGame();
+  }
+}
+
+// ---------------------------------------------------------------- pointing at the belt
+const PTR = new Map(); let DRAG = null, PINCH = null;
+function rockNear(x, y) { for (const b of W.bodies) { const dx = x - b.x, dy = y - b.y, r = b.r + 3; if (dx * dx + dy * dy < r * r) return b; } return null; }
+// the rock a drawn line crosses, if any
+function cutTarget(c) {
+  for (const b of W.bodies) for (let i = 0; i <= 24; i++) if (cellAt(b, lerp(c.x0, c.x1, i / 24), lerp(c.y0, c.y1, i / 24))) return b;
+  return null;
+}
+function endDrag(cancel) {
+  const d = DRAG; DRAG = null; if (!d) return;
+  if (d.mode === 'poke') POKE.on = false;
+  if (d.mode === 'cut') {
+    const c = R.cutLine; R.cutLine = null; if (cancel || !c) return;
+    if (Math.hypot(c.x1 - c.x0, c.y1 - c.y0) < 3) { const b = rockNear(c.x0, c.y0); if (b && b.plans.length) { b.plans.length = 0; toast('Cut lines rubbed out.', false, 'cut'); } return; }
+    const b = cutTarget(c); if (!b) return;
+    if (addPlan(b, c.x0, c.y0, c.x1, c.y1)) AUDIO.ui('tap'); else { AUDIO.ui('no'); toast('That rock has all the cut lines it can take.', true, 'cut'); }
+  }
+}
+function setupInput() {
+  const cv = R.cv;
+  cv.addEventListener('pointerdown', e => {
+    AUDIO.unlock(); if (!UI.inGame || UI.paused) return;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+    PTR.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (PTR.size === 2) { endDrag(true); const a = [...PTR.values()]; PINCH = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, z: CAM.z }; return; }
+    if (PTR.size > 2) return;
+    const w = s2w(e.clientX, e.clientY);
+    if (UI.cut) { DRAG = { mode: 'cut', id: e.pointerId }; R.cutLine = { x0: w.x, y0: w.y, x1: w.x, y1: w.y, ok: false }; }
+    else if (rockNear(w.x, w.y)) { DRAG = { mode: 'poke', id: e.pointerId }; POKE.on = true; POKE.x = POKE.hx = w.x; POKE.y = POKE.hy = w.y; }
+    else DRAG = { mode: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: CAM.x, cy: CAM.y };
+  });
+  cv.addEventListener('pointermove', e => {
+    const p = PTR.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
+    if (PINCH && PTR.size >= 2) { const a = [...PTR.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); zoomAt(PINCH.z * d / PINCH.d, (a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2); return; }
+    if (!DRAG || DRAG.id !== e.pointerId) return;
+    const w = s2w(e.clientX, e.clientY);
+    if (DRAG.mode === 'poke') { POKE.x = w.x; POKE.y = w.y; }
+    else if (DRAG.mode === 'cut') { const c = R.cutLine; c.x1 = w.x; c.y1 = w.y; c.ok = !!cutTarget(c); }
+    else { const k = (window.devicePixelRatio || 1) / R.px / CAM.z; CAM.x = DRAG.cx - (e.clientX - DRAG.sx) * k; CAM.y = DRAG.cy - (e.clientY - DRAG.sy) * k; CAM.fly = false; clampCam(); }
+  });
+  const up = e => { PTR.delete(e.pointerId); if (PTR.size < 2) PINCH = null; if (DRAG && DRAG.id === e.pointerId) endDrag(e.type === 'pointercancel'); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); if (UI.inGame && !UI.paused) zoomAt(CAM.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
+  window.addEventListener('keydown', e => {
+    if (!UI.inGame || e.repeat || (e.target && e.target.tagName === 'INPUT')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape') { if (!$('modal').classList.contains('hidden')) ACT.closeModal(); else if (UI.panel) closePanel(); else if (UI.cut) UI.cut = false; else ACT.menu(); }
+    else if (UI.paused) return;
+    else if (k === '1') ACT.panel('crew'); else if (k === '2') ACT.panel('shop'); else if (k === '3') ACT.panel('hold'); else if (k === 'g') ACT.panel('goals');
+    else if (k === 'c') ACT.cut(); else if (k === 'f' || k === ' ') { e.preventDefault(); ACT.fit(); }
+    else if (k === '+' || k === '=') zoomAt(CAM.z * 1.2, innerWidth / 2, innerHeight / 2); else if (k === '-') zoomAt(CAM.z / 1.2, innerWidth / 2, innerHeight / 2);
+  });
+}

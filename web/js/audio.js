@@ -1,0 +1,74 @@
+// Minifolk Meteor Mines — sound, all made on the spot: soft clicks for cut rock, a chime for each chunk brought home,
+// a hum under the lasers, and a slow drift of notes for music.
+'use strict';
+
+const AUDIO = {
+  ctx: null, out: null, sfxG: null, musG: null, hum: null, humG: null, noise: null, last: {}, nextNote: 0, on: false,
+  SCALE: [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24],
+  unlock() {
+    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => { }); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    try {
+      const c = this.ctx = new AC();
+      this.out = c.createGain(); this.out.connect(c.destination);
+      this.sfxG = c.createGain(); this.sfxG.connect(this.out);
+      this.musG = c.createGain();
+      const dl = c.createDelay(1.5), fb = c.createGain(), wet = c.createGain(); dl.delayTime.value = 0.46; fb.gain.value = 0.42; wet.gain.value = 0.5;
+      this.musG.connect(this.out); this.musG.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(this.out);
+      const nb = c.createBuffer(1, c.sampleRate * 0.5, c.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this.noise = nb;
+      const o = this.hum = c.createOscillator(), lp = c.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = 92; lp.type = 'lowpass'; lp.frequency.value = 420;
+      this.humG = c.createGain(); this.humG.gain.value = 0; o.connect(lp); lp.connect(this.humG); this.humG.connect(this.sfxG); o.start();
+      this.on = true; this.volumes(); this.nextNote = c.currentTime + 1;
+    } catch (e) { this.ctx = null; }
+  },
+  volumes() { if (!this.on) return; this.sfxG.gain.value = SET.sound * 0.9; this.musG.gain.value = SET.music * 0.55; },
+  suspend() { if (this.ctx) this.ctx.suspend().catch(() => { }); },
+  resume() { if (this.ctx) this.ctx.resume().catch(() => { }); },
+  // no more than one of each kind of sound every `gap` seconds
+  ok(k, gap) { const t = this.ctx.currentTime; if ((this.last[k] || 0) + gap > t) return false; this.last[k] = t; return true; },
+  tone(f, dur, type, vol, slide, dest, at) {
+    const c = this.ctx, t = (at || c.currentTime), o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(dest || this.sfxG); o.start(t); o.stop(t + dur + 0.02);
+  },
+  hiss(dur, vol, freq, q) {
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; s.playbackRate.value = 0.6 + Math.random() * 0.8; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.sfxG); s.start(t); s.stop(t + dur + 0.02);
+  },
+  note(semi) { return 261.63 * Math.pow(2, semi / 12); },
+  event(e) {
+    if (!this.on || this.ctx.state !== 'running') return;
+    if (e.t === 'cell') { if (this.ok('cell', 0.055)) this.hiss(0.05, 0.1, 1400 + Math.random() * 1800 + e.k * 150, 2); }
+    else if (e.t === 'got') { if (this.ok('got', 0.06)) this.tone(this.note(12 + this.SCALE[Math.min(10, e.k - 1)] + (Math.random() < 0.3 ? 12 : 0)), 0.22, 'triangle', 0.1); }
+    else if (e.t === 'scoop') { if (this.ok('scoop', 0.09)) this.tone(900 + Math.random() * 300, 0.05, 'sine', 0.035, 1.5); }
+    else if (e.t === 'thud') { if (this.ok('thud', 0.25)) { this.tone(80, 0.3, 'sine', Math.min(0.3, 0.1 + e.s * 0.08), 0.5); this.hiss(0.2, 0.1, 300, 0.7); } }
+    else if (e.t === 'bonk') { this.tone(140, 0.5, 'triangle', 0.3, 0.4); this.tone(98, 0.6, 'sine', 0.3, 0.5); this.hiss(0.3, 0.2, 500, 0.6); }
+    else if (e.t === 'split') { if (this.ok('split', 0.3)) { this.hiss(0.4, 0.28, 700, 0.5); this.tone(120, 0.45, 'sine', 0.22, 0.4); } }
+    else if (e.t === 'rubble') { if (this.ok('rubble', 0.2)) this.hiss(0.3, 0.12, 900, 0.5); }
+    else if (e.t === 'latch') this.tone(330, 0.12, 'square', 0.05, 1.5);
+    else if (e.t === 'level' || e.t === 'light') [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.5, 'triangle', 0.14, 0, null, this.ctx.currentTime + i * 0.09));
+  },
+  ui(kind) {
+    if (!this.on || this.ctx.state !== 'running') return;
+    if (kind === 'buy') { this.tone(this.note(12), 0.12, 'triangle', 0.12); this.tone(this.note(19), 0.2, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.07); }
+    else if (kind === 'sell') { this.tone(this.note(24), 0.1, 'triangle', 0.1); this.tone(this.note(28), 0.18, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.05); }
+    else if (kind === 'no') this.tone(130, 0.14, 'square', 0.05, 0.8);
+    else this.tone(660, 0.05, 'sine', 0.05);
+  },
+  // once a frame: the laser hum follows how many beams are lit, and the music drops its next note when it is due
+  tick(beams) {
+    if (!this.on || this.ctx.state !== 'running') return;
+    const c = this.ctx, t = c.currentTime;
+    this.humG.gain.setTargetAtTime(Math.min(0.05, beams * 0.014), t, 0.12);
+    if (t >= this.nextNote) {
+      const s = this.SCALE[(Math.random() * 8) | 0] - 12, len = 2.6 + Math.random() * 2;
+      this.tone(this.note(s), len, 'sine', 0.1, 0, this.musG); this.tone(this.note(s) * 1.003, len, 'triangle', 0.03, 0, this.musG);
+      if (Math.random() < 0.4) this.tone(this.note(s + (Math.random() < 0.5 ? 7 : 12)), len * 0.8, 'sine', 0.05, 0, this.musG, t + 0.23);
+      this.nextNote = t + 1.6 + Math.random() * 2.6;
+    }
+  },
+};

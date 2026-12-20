@@ -1,0 +1,43 @@
+// Minifolk Meteor Mines — an autoplayer for pacing tests. It pokes the nearest rock without rest, sells what it does not
+// need and buys the cheapest thing on offer, so it is quicker than a person: read its hours as a floor.
+'use strict';
+
+function botThink() {
+  // point the Poker at ore in the nearest rock
+  let best = null, bd = 1e9;
+  for (const b of W.bodies) { const d = Math.hypot(b.x, b.y); if (d < 200 && b.n > 0 && d - (b.oreN ? 60 : 0) < bd) { bd = d - (b.oreN ? 60 : 0); best = b; } }
+  if (best) {
+    POKE.on = true; POKE.x = best.x; POKE.y = best.y;
+    const ol = oreCells(best);
+    if (ol.length) { const idx = ol[(Math.random() * ol.length) | 0]; g2w(best, idx % best.w + 0.5, ((idx / best.w) | 0) + 0.5, _p); POKE.x = _p[0]; POKE.y = _p[1]; }
+  } else POKE.on = false;
+  // sell, keeping back what the Beacon needs
+  const B = lightNow();
+  for (let k = 1; k < NM; k++) { const id = MATS[k].id; sell(id, Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0))); }
+  if (B && canLight()) buildLight();
+  // buy the cheapest thing going, keeping the crew balanced
+  for (let guard = 0; guard < 20; guard++) {
+    let pickF = null, pc = 1e18;
+    if (S.crew.length < crewCap()) {
+      const nc = roleCount('cutter'), nh = roleCount('hauler'), nt = roleCount('tug');
+      const want = S.lvl >= 2 && nt < Math.max(1, Math.floor(nc / 2)) ? 'tug' : nh < nc ? 'hauler' : 'cutter';
+      const c = hireCost(want); if (c < pc) { pc = c; pickF = () => hire(want); }
+    }
+    for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
+    if (!pickF || S.coins < pc * (B ? 3 : 1)) break;
+    pickF();
+  }
+}
+// play for up to `hours` of game time and report when each level was reached
+function botRun(hours, step) {
+  step = step || STEP;
+  const rep = { levels: [], end: null }, t0 = S.playTime; let think = 0, lvl = S.lvl, light = S.light;
+  while (S.playTime - t0 < hours * 3600 && !S.won) {
+    update(step); EV.length = 0;
+    think -= step; if (think <= 0) { think = 1; botThink(); }
+    if (S.lvl !== lvl) { lvl = S.lvl; rep.levels.push({ lvl, h: +((S.playTime - t0) / 3600).toFixed(2), crew: S.crew.length, coins: Math.round(S.coins), rocks: W.bodies.length, chunks: W.chunks.length }); }
+    if (S.light !== light) { light = S.light; rep.levels.push({ beacon: light, h: +((S.playTime - t0) / 3600).toFixed(2) }); }
+  }
+  rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, rocks: W.bodies.length, chunks: W.chunks.length };
+  return rep;
+}
