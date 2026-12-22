@@ -14,10 +14,147 @@ function moonEvent(e) {
   else if (e.t === 'door') MV.door = 0.8;
   else if (e.t === 'flag') for (let n = 10; n > 0; n--) { const a = n / 10 * TAU; part(e.x + Math.cos(a) * 6, e.y + Math.sin(a) * 3 - 4, Math.cos(a) * 8, Math.sin(a) * 5 - 3, 0.6, n % 2 ? '#f08070' : '#ffe48a', false); }
   else if (e.t === 'bleep') MV.pings.push({ x: e.x + 8, y: e.y + 2, t: 0 });
+  else if (e.t === 'tap') { SITE.from.push({ x: e.x, y: e.y, t: R.t }); if (SITE.from.length > 24) SITE.from.shift(); for (let n = rich ? 3 : 2; n > 0; n--) part(e.x, e.y, e.face * rand(2, 12) + rand(-4, 4), rand(-13, -3), rand(0.25, 0.6), n % 2 ? '#ffe48a' : '#ffffff', false); }
+  else if (e.t === 'ship') {                  // a stage is up: the scaffolding comes clattering down, and the ship settles with a bounce
+    SITE.stage = 0; SITE.pop = 0.9; SITE.fl.length = 0; SITE.flash.length = 0; R.boom = { x: 0, y: SITE_GY - 4, r: 16, t: 0 }; R.shake = Math.max(R.shake, 0.3);
+    for (let n = 0; n < 16; n++) { const sd = n % 2 ? 1 : -1; part(sd * 21, rand(-14, SITE_GY), sd * rand(6, 22), rand(-16, 4), rand(0.6, 1.3), n % 3 ? '#c0905a' : '#e0b878', true); }
+    for (let n = rich ? 14 : 6; n > 0; n--) part(rand(-26, 26), SITE_GY + rand(-2, 3), rand(-10, 10), rand(-5, -1), rand(0.5, 1.2), '#c4bedc', n % 2 === 0);
+  }
   else if (e.t === 'tip') for (let n = 5; n > 0; n--) part(e.x + rand(-6, 0), e.y - 8, rand(-4, 4), rand(-8, -2), rand(0.3, 0.7), '#c4bedc', false);
 }
 // feet and wheels leave marks in the dust, which the next lot of feet wear away
 function printAt(x, y, wheel) { const P = MV.prints; if (P.length >= 520) P.shift(); P.push({ x, y, t: R.t, w: wheel }); }
+
+// ---------------------------------------------------------------- the ship going up
+// A stage is raised the way buildings are raised in the Meadows. What the stage adds to the ship is cut into little
+// squares, ordered from the ground up with a ragged front, and set one by one as the hammering goes on: most fly in
+// from whoever just struck a blow, the rest drop into place, and each glints as it lands. A faint ghost shows the plan.
+// Scaffolding stands behind and rises with the work; in front is a plank to work from with a ladder up to it; the gantry
+// hoists a bucket; a stack of plates beside the pad goes down, and a sign says how far along it is.
+const SITE = { stage: 0, cv: null, g: null, ghost: null, cells: null, cs: 2, n: 0, fl: [], flash: [], from: [], top: 0, tmp: null, tg: null, pop: 0 };
+const SITE_GY = 18, SITE_XL = -22, SITE_XR = 19;           // the ground line under the ship, and where the two poles stand
+const _lay = {}, _cells = {};
+const _img = s => s.c.getContext('2d').getImageData(0, 0, s.c.width, s.c.height).data;
+// just the ship, as it stands after this many stages, without the pad under it
+function shipLayer(stage) {
+  if (_lay[stage]) return _lay[stage];
+  const b = yardSprite(stage, true), W = b.c.width, H = b.c.height, c = newCanvas(W, H), g = c.getContext('2d');
+  if (stage > 0) {
+    const da = _img(yardSprite(0, true)), db = _img(b), im = g.createImageData(W, H), d = im.data;
+    for (let o = 0; o < d.length; o += 4) if (da[o] !== db[o] || da[o + 1] !== db[o + 1] || da[o + 2] !== db[o + 2] || da[o + 3] !== db[o + 3]) { d[o] = db[o]; d[o + 1] = db[o + 1]; d[o + 2] = db[o + 2]; d[o + 3] = db[o + 3]; }
+    g.putImageData(im, 0, 0);
+  }
+  return _lay[stage] = { c, ax: b.ax, ay: b.ay };
+}
+// the squares that this stage adds, in the order they are set. A stage that adds little is cut finer.
+function siteCells(stage) {
+  if (_cells[stage]) return _cells[stage];
+  const bS = yardSprite(stage, true), a = _img(yardSprite(stage - 1, true)), b = _img(bS), W = bS.c.width, H = bS.c.height;
+  const cut = cs => {
+    const cells = []; let low = 0;
+    for (let cy = 0; cy * cs < H; cy++) for (let cx = 0; cx * cs < W; cx++) {
+      let hit = 0, n = 0, r = 0, gr = 0, bl = 0;
+      for (let y = cy * cs; y < Math.min(H, cy * cs + cs); y++) for (let x = cx * cs; x < Math.min(W, cx * cs + cs); x++) {
+        const o = (y * W + x) * 4; if (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2] || a[o + 3] !== b[o + 3]) hit++;
+        if (b[o + 3] > 60) { n++; r += b[o]; gr += b[o + 1]; bl += b[o + 2]; }
+      }
+      if (!hit) continue;
+      cells.push({ cx, cy, row: 0, key: 0, col: n ? 'rgb(' + ((r / n) | 0) + ',' + ((gr / n) | 0) + ',' + ((bl / n) | 0) + ')' : '#aab4c0' }); if (cy > low) low = cy;
+    }
+    for (const c of cells) { const h = (((c.cx * 73856093) ^ (c.cy * 19349663)) >>> 0) % 997 / 997; c.row = low - c.cy; c.key = c.row + h * (2.6 * 2 / cs) + ((c.row & 1) ? c.cx : -c.cx) * 0.012; }
+    cells.sort((p, q) => p.key - q.key);
+    return cells;
+  };
+  let cs = 2, cells = cut(2); if (cells.length < 70) { cs = 1; cells = cut(1); }
+  return _cells[stage] = { cells, cs };
+}
+function siteReset(stage) {
+  const F = SITE, y0 = yardSprite(0, true), W = y0.c.width, H = y0.c.height, C = siteCells(stage);
+  if (!F.cv) { F.cv = newCanvas(W, H); F.g = F.cv.getContext('2d'); F.ghost = newCanvas(W, H); F.tmp = newCanvas(W, H); F.tg = F.tmp.getContext('2d'); }
+  F.stage = stage; F.cells = C.cells; F.cs = C.cs; F.n = 0; F.fl.length = 0; F.flash.length = 0; F.top = 0;
+  F.g.clearRect(0, 0, W, H); F.g.drawImage(shipLayer(stage - 1).c, 0, 0);
+  const gg = F.ghost.getContext('2d'), full = yardSprite(stage, true).c; gg.clearRect(0, 0, W, H);
+  for (const c of C.cells) gg.drawImage(full, c.cx * C.cs, c.cy * C.cs, C.cs, C.cs, c.cx * C.cs, c.cy * C.cs, C.cs, C.cs);
+}
+function siteStamp(c) { const F = SITE, cs = F.cs, x = c.cx * cs, y = c.cy * cs; F.g.clearRect(x, y, cs, cs); F.g.drawImage(yardSprite(F.stage, true).c, x, y, cs, cs, x, y, cs, cs); }
+// g: the picture; z, sx, sy: zoom and where the middle of the pad is on it
+function drawSite(g, z, sx, sy, dt) {
+  const F = SITE, stage = S.ship + 1, f = siteFrac();
+  if (F.stage !== stage || !F.cv) siteReset(stage);
+  const cells = F.cells, cs = F.cs, want = Math.min(cells.length, Math.floor(f * cells.length)), y0 = yardSprite(0, true), AX = y0.ax, AY = y0.ay;
+  if (want < F.n) siteReset(stage);
+  const blit = (c, a) => { if (a != null) g.globalAlpha = a; g.setTransform(z, 0, 0, z, sx, sy); g.drawImage(c, -AX, -AY); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; };
+  const t = F.tg, tb = (x, y, w, h, co) => { t.fillStyle = co; t.fillRect(AX + x, AY + y, w, h); };
+  const GY = SITE_GY, xL = SITE_XL, xR = SITE_XR;
+  // how high the work has got above the ground, and the scaffolding that goes a little higher
+  const hgt = want > 0 ? GY - (cells[want - 1].cy * cs - AY) : 0;
+  F.top += (hgt - F.top) * Math.min(1, dt * 4);
+  const top = F.top, yTop = Math.round(GY - Math.max(15, top + 9));
+  // behind the ship: two poles, ledgers between them and a brace at each level
+  t.clearRect(0, 0, F.tmp.width, F.tmp.height);
+  let lv = 0;
+  for (let y = GY - 8; y > yTop + 1; y -= 8, lv++) {
+    tb(xL + 1, y, xR - xL - 1, 1, '#b0844e');
+    for (let i = 0; i < 8; i++) { if (lv % 2) tb(xR - 1 - i, y + 7 - i, 1, 1, '#8a6238'); else tb(xL + 1 + i, y + 7 - i, 1, 1, '#8a6238'); }
+  }
+  for (const x of [xL, xR]) { tb(x - 1, yTop - 1, 3, GY - yTop + 2, INK); tb(x, yTop, 1, GY - yTop, '#c0905a'); tb(x, yTop, 1, 1, '#e8c48a'); for (let y = GY - 8; y > yTop + 1; y -= 8) tb(x, y, 1, 1, '#f2c23a'); }
+  blit(F.tmp);
+  // what has been put up so far, and the plan for the rest
+  blit(F.cv);
+  blit(F.ghost, 0.15 + 0.04 * Math.sin(R.t * 2.2));
+  // set the squares that are due: most fly in from whoever just struck a blow
+  while (F.from.length && R.t - F.from[0].t > 1.2) F.from.shift();
+  let budget = 6;
+  while (F.n < want) {
+    const c = cells[F.n++];
+    if (budget > 0 && F.from.length && F.fl.length < 40 && want - F.n < 60) { budget--; const o = F.from[(Math.random() * F.from.length) | 0]; F.fl.push({ c, x0: o.x, y0: o.y - 6, t: 0, d: 0.26 + Math.random() * 0.22 }); }
+    else siteStamp(c);
+  }
+  // in front: the plank to work from, just under the newest row, and a ladder up to it
+  t.clearRect(0, 0, F.tmp.width, F.tmp.height);
+  const py = Math.round(GY - Math.max(5, top - 2));
+  if (top > 9) { const lx = xL + 4; tb(lx - 1, py + 2, 6, GY - py - 1, INK); tb(lx, py + 2, 4, GY - py - 2, '#57506e'); tb(lx, py + 2, 1, GY - py - 2, '#c89858'); tb(lx + 3, py + 2, 1, GY - py - 2, '#a67a48'); for (let y = GY - 2; y > py + 2; y -= 3) tb(lx + 1, y, 2, 1, '#d8b070'); }
+  tb(xL - 3, py - 1, xR - xL + 7, 4, INK); tb(xL - 2, py, xR - xL + 5, 2, '#b8884a'); tb(xL - 2, py, xR - xL + 5, 1, '#e0b878'); for (let x = xL + 6; x < xR; x += 9) tb(x, py, 1, 2, '#8a6238');
+  // the hoist: a bucket on a rope from the gantry's arm, going up full and coming down empty
+  const ph = (R.t * 0.4) % 1, tri = ph < 0.5 ? ph * 2 : 2 - ph * 2, e = tri * tri * (3 - 2 * tri), hy = Math.round(lerp(GY - 1, Math.min(GY - 8, py - 3), e)), hx = 11, ay0 = -ST_R - 9;
+  tb(hx, ay0, 1, hy - 4 - ay0, '#3d2a1f');
+  tb(hx - 3, hy - 4, 7, 5, INK); tb(hx - 2, hy - 3, 5, 3, '#b8884a'); tb(hx - 2, hy - 3, 5, 1, '#d8a868');
+  if (ph < 0.5 && cells.length) { t.fillStyle = cells[Math.min(cells.length - 1, want)].col; t.fillRect(AX + hx - 1, AY + hy - 5, 2, 1); t.fillRect(AX + hx + 1, AY + hy - 4, 1, 1); }
+  blit(F.tmp);
+  // squares on their way, and a glint where each has just been set
+  const s = Math.max(2, Math.round(cs * z));
+  for (let i = F.fl.length - 1; i >= 0; i--) {
+    const q = F.fl[i]; q.t += dt;
+    const tx = (q.c.cx + 0.5) * cs - AX, ty = (q.c.cy + 0.5) * cs - AY;
+    if (q.t >= q.d) { siteStamp(q.c); F.flash.push({ x: tx, y: ty, t: 0 }); F.fl.splice(i, 1); continue; }
+    const p = q.t / q.d, x = Math.round(lerp(q.x0, tx, p) * z + sx), y = Math.round((lerp(q.y0, ty, p) - Math.sin(p * Math.PI) * 9) * z + sy);
+    g.fillStyle = INK; g.fillRect(x - (s >> 1) - 1, y - (s >> 1) - 1, s + 2, s + 2); g.fillStyle = q.c.col; g.fillRect(x - (s >> 1), y - (s >> 1), s, s);
+  }
+  for (let i = F.flash.length - 1; i >= 0; i--) {
+    const q = F.flash[i]; q.t += dt; if (q.t > 0.28) { F.flash.splice(i, 1); continue; }
+    g.fillStyle = 'rgba(255,251,224,' + (0.9 * (1 - q.t / 0.28)).toFixed(2) + ')'; g.fillRect(Math.round(q.x * z + sx) - (s >> 1) - 1, Math.round(q.y * z + sy) - (s >> 1) - 1, s + 2, s + 2);
+  }
+}
+// beside the pad: the plates that are left, and the sign
+const _sign = {}, _mats = {};
+const DIGITS = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111', '%': '101001010100101' };
+function signSprite(pct) {
+  if (_sign[pct]) return _sign[pct];
+  const c = newCanvas(21, 19), g = c.getContext('2d'), box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(x, y, w, h); }, txt = pct + '%';
+  box(9, 9, 3, 10, INK); box(10, 9, 1, 9, '#b8884a');
+  box(0, 0, 21, 11, INK); box(1, 1, 19, 9, '#fff6dc'); box(1, 9, 19, 1, '#e4d4ae');
+  let x = Math.round((21 - (txt.length * 4 - 1)) / 2);
+  for (const ch of txt) { const m = DIGITS[ch]; for (let i = 0; i < 15; i++) if (m[i] === '1') px(g, x + i % 3, 3 + ((i / 3) | 0), '#4a3020'); x += 4; }
+  return _sign[pct] = { c, ax: 10, ay: 18 };
+}
+function matSprite(plates, crates) {
+  const key = plates + '|' + crates; if (_mats[key]) return _mats[key];
+  const c = newCanvas(24, 20), g = c.getContext('2d'), box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(x, y, w, h); };
+  for (let i = 0; i < plates; i++) { const x = 1 + (i % 2), y = 16 - i * 3; box(x, y, 14, 4, INK); box(x + 1, y + 1, 12, 2, i % 2 ? '#8f99a6' : '#aab4c0'); box(x + 1, y + 1, 12, 1, i % 2 ? '#c4ccd6' : '#dfe6ee'); px(g, x + 3, y + 2, '#6a7482'); px(g, x + 10, y + 2, '#6a7482'); }
+  for (let i = 0; i < crates; i++) { const X = i ? 17 : 16, Y = i ? 8 : 14; box(X, Y, 7, 6, INK); box(X + 1, Y + 1, 5, 4, '#b8884a'); box(X + 1, Y + 1, 5, 1, '#d8a868'); box(X + 3, Y + 1, 1, 4, '#8a6238'); }
+  return _mats[key] = { c, ax: 12, ay: 19 };
+}
+const SITE_MATS = [-36, 23], SITE_SIGN = [33, 25];
 
 function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
   const A = MV.art || (MV.art = { depot: depotSprite(), garage: garageSprite(), lamp: lampSprite(), apron: apronSprite() });
@@ -50,6 +187,7 @@ function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
   // everything that stands on the ground, back to front
   const L = MV.list; L.length = 0;
   L.push([DEPOT.y, 1, null], [GARAGE.y, 2, null], [1, 3, null]);
+  if (siteNow() && !R.lift) L.push([SITE_MATS[1], 10, null], [SITE_SIGN[1], 11, null]);
   for (const p of LAMPS) L.push([p[1], 4, p]);
   for (const b of M.rocks) if (!b.dead && seen(b.x, b.y, b.r + 16)) L.push([b.y + b.r * 0.45, 5, b]);
   if (!tiny) for (const n of M.nugs) if (!n.dead && seen(n.x, n.y, 4)) L.push([n.y, 6, n]);
@@ -71,14 +209,14 @@ function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
     let x = f.x, y = f.y;
     if (ak > 0) { if (ak >= 1) return; x = lerp(x, 0, ak); y = lerp(y, 8, ak); }
     if (tiny) { const sx = Math.round(x * z + ox), sy = Math.round(y * z + oy); g.fillStyle = INK; g.fillRect(sx - 2, sy - 5, 4, 6); g.fillStyle = role === 'fig' ? '#f2c23a' : ROLES[role].col; g.fillRect(sx - 1, sy - 2, 2, 2); g.fillStyle = '#fbf3df'; g.fillRect(sx - 1, sy - 4, 2, 2); return; }
-    const moving = f.mv || ak > 0, digging = f.st === 'dig' && !f.mv;
+    const moving = f.mv || ak > 0, digging = (f.st === 'dig' || f.st === 'build' || f.st === 'site') && !f.mv;
     let pose = 'stand', fr = 0, sack = 0;
-    if (moving) { pose = 'walk'; fr = Math.floor(ak > 0 ? R.t * 14 : f.step) % WALK_FRAMES; }
-    else if (digging) { pose = 'dig'; fr = f.sw < 0.34 ? 0 : f.sw < 0.55 ? 1 : f.sw < 0.82 ? 2 : 0; }
+    if (moving) { pose = f.plate && !ak ? 'carry' : 'walk'; fr = Math.floor(ak > 0 ? R.t * 14 : f.step) % WALK_FRAMES; }
+    else if (digging) { pose = f.st === 'build' ? 'build' : 'dig'; fr = f.sw < 0.34 ? 0 : f.sw < 0.55 ? 1 : f.sw < 0.82 ? 2 : 0; }
     else if (role === 'hauler' && f.nug) pose = 'rake';
     else if (f.st === 'scan') { pose = 'scan'; fr = Math.floor(R.t * 5) % 2; }
     if (role === 'hauler' && f.hold.length) sack = clamp(Math.ceil(f.hold.length / sackSize(f.c) * 3), 1, 3);
-    const hop = moving ? Math.abs(Math.sin((ak > 0 ? R.t * 7 : f.step * Math.PI / 3))) * GAITS[f.id % GAITS.length] : 0;
+    const hop = moving ? Math.abs(Math.sin((ak > 0 ? R.t * 7 : f.step * Math.PI / 3))) * GAITS[f.id % GAITS.length] : f.cheer > 0 && !lift ? Math.abs(Math.sin(f.cheer * 8)) * 4.5 : 0;      // and a jump for joy when a stage is up
     shadow(x, y + 0.5, 9 * sc - hop, 2);
     put(suitSprite(role, head, pose, fr, sack), x, y - hop, f.face < 0, sc);
     // footprints as they go
@@ -95,9 +233,15 @@ function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
     if (kind === 1) { shadow(DEPOT.x + 4, DEPOT.y + 0.5, 40, 3); put(A.depot, DEPOT.x, DEPOT.y); if (R.flash > 0) { g.fillStyle = 'rgba(255,240,170,' + (R.flash * 0.7).toFixed(2) + ')'; g.fillRect(Math.round((DEPOT.x - 5) * z + ox), Math.round((DEPOT.y - 14) * z + oy), Math.round(12 * z), Math.round(9 * z)); R.flash = Math.max(0, R.flash - dt * 3); } }
     else if (kind === 2) { shadow(GARAGE.x + 3, GARAGE.y + 0.5, 38, 3); put(A.garage, GARAGE.x, GARAGE.y); }
     else if (kind === 3) {                      // the pad, with as much of the ship on it as has been built
-      const st = yardSprite(Math.min(S.ship, SHIP.length), !flown), sx = Math.round(ox), sy = Math.round(oy);
+      const site = siteNow() && !lift, pop = !site && !lift && SITE.pop > 0;
+      const st = yardSprite(site || pop ? 0 : Math.min(S.ship, SHIP.length), !flown), sx = Math.round(ox), sy = Math.round(oy);
       g.globalAlpha = 0.4; g.fillStyle = '#16102a'; g.fillRect(Math.round(sx + 20.5 * z), Math.round(sy - 6 * z), Math.round(9 * z), Math.round(18 * z)); g.globalAlpha = 1;
       g.setTransform(z, 0, 0, z, sx, sy); g.drawImage(st.c, -st.ax, -st.ay); g.setTransform(1, 0, 0, 1, 0, 0);
+      if (site) drawSite(g, z, sx, sy, dt);     // a stage going up, scaffolding and all
+      else if (pop) {                           // just finished: she settles with a bounce
+        SITE.pop -= dt; const k = 1 - Math.max(0, SITE.pop) / 0.9, a = Math.sin(k * Math.PI * 3) * 0.13 * (1 - k), ly = shipLayer(Math.min(S.ship, SHIP.length));
+        g.setTransform(z * (1 - a), 0, 0, z * (1 + a), sx, sy - SITE_GY * z * a); g.drawImage(ly.c, -ly.ax, -ly.ay); g.setTransform(1, 0, 0, 1, 0, 0);
+      }
       if (flown) {
         const fl = stationSprite(0, 0, false), uy = Math.round(sy - up * z);
         for (const ex of [-9, 9]) for (let i = 0; i < 7; i++) {          // two engine flames, white at the bell and red at the tip
@@ -108,7 +252,7 @@ function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
         g.setTransform(z, 0, 0, z, sx, uy); g.drawImage(fl.c, -fl.ax, -fl.ay); g.setTransform(1, 0, 0, 1, 0, 0);
         if (q.glow) { const gr = 30 * z; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.8; g.drawImage(R.sky.gold, sx - gr, uy + (ST_R + 8) * z - gr, gr * 2, gr * 2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
       }
-      if (S.shipOn && S.ship < SHIP.length && !lift && Math.random() < dt * 3) part(rand(-ST_R, ST_R), rand(-ST_R, ST_R), rand(-3, 3), rand(-8, -2), rand(0.2, 0.5), Math.random() < 0.5 ? '#ffe48a' : '#ffffff', false);      // a welder's spark
+      if (site && Math.random() < dt * 3) part(rand(-ST_R, ST_R), rand(-ST_R, ST_R), rand(-3, 3), rand(-8, -2), rand(0.2, 0.5), Math.random() < 0.5 ? '#ffe48a' : '#ffffff', false);      // a welder's spark
       if (R.t % 1.6 < 0.25) { g.fillStyle = '#ff5a4a'; g.fillRect(Math.round(sx - 10 * z), Math.round(sy - (ST_R + 8) * z), Math.max(1, Math.round(z * 2)), u); }
     }
     else if (kind === 4) { shadow(o[0] + 1, o[1] + 0.5, 5, 2); put(A.lamp, o[0], o[1]); }
@@ -143,6 +287,8 @@ function moonScene(g, bw, bh, z, ox, oy, dt, q, ps, thin) {
       if (f.c.rk > 0) { const s = u, n = f.c.rk, x0 = Math.round((f.x + f.face * 8) * z + ox - (n * (s + 1) - 1) / 2), y0 = Math.round((f.y - 23) * z + oy) - s; g.fillStyle = INK; g.fillRect(x0 - 1, y0 - 1, n * (s + 1) + 1, s + 2); g.fillStyle = n > 2 ? '#fff29a' : '#f2c23a'; for (let i = 0; i < n; i++) g.fillRect(x0 + i * (s + 1), y0, s, s); }
     }
     else if (kind === 9) walker(o, 'fig', 'fig', 1.15);
+    else if (kind === 10) { const fr = siteFrac(); shadow(SITE_MATS[0], SITE_MATS[1] + 0.5, 22, 2); put(matSprite(Math.ceil((1 - fr) * 5), Math.ceil((1 - fr) * 2)), SITE_MATS[0], SITE_MATS[1]); }
+    else if (kind === 11) { shadow(SITE_SIGN[0], SITE_SIGN[1] + 0.5, 5, 2); put(signSprite(Math.floor(siteFrac() * 100)), SITE_SIGN[0], SITE_SIGN[1]); }
   }
 
   // meteors on their way down: a mark where each will land, a shadow that gathers under it, and the rock itself, burning

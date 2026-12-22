@@ -918,13 +918,26 @@ function checkLevel() {
   EV.push({ t: 'level', lvl: S.lvl, coins: L.coins, name: L.name });
 }
 // the ship: built on the pad a stage at a time, then launched
-const shipNow = () => (onMoon() && S.shipOn && SHIP[S.ship]) || null;
+// Paying for a stage does not build it. It opens a building site on the pad (S.site), and the crew put the stage up by
+// hand, plate by plate: see the builders in moon.js. S.ship counts the stages that stand finished.
+const shipNow = () => (onMoon() && S.shipOn && SHIP[S.ship]) || null;      // the stage to pay for next, or going up now
+const siteNow = () => (S.site && shipNow()) ? S.site : null;               // the stage going up now: { p: hammer blows so far }
+const siteFrac = () => { const s = siteNow(); return s ? clamp(s.p / shipNow().work, 0, 1) : 0; };
+const payNow = () => !onMoon() || !S.shipOn ? null : (S.site ? SHIP[S.ship + 1] : SHIP[S.ship]) || null;      // the next stage that wants paying for
 const shipReady = () => onMoon() && S.ship >= SHIP.length;
-function canShip() { const L = shipNow(); if (!L || S.coins < L.coins) return false; for (const k in L.need) if ((S.inv[k] || 0) < L.need[k]) return false; return true; }
+function canShip() { const L = shipNow(); if (!L || S.site || S.coins < L.coins) return false; for (const k in L.need) if ((S.inv[k] || 0) < L.need[k]) return false; return true; }
 function buildShip() {
   if (!canShip()) return false; const L = shipNow();
   S.coins -= L.coins; for (const k in L.need) S.inv[k] -= L.need[k];
-  S.ship++; tidyPicks();
+  S.site = { p: 0 }; tidyPicks();
+  EV.push({ t: 'site', stage: S.ship + 1, name: L.name }); return true;
+}
+// a hammer blow on the site, at x, y. The last one finishes the stage.
+function siteWork(n, x, y, face) {
+  const s = siteNow(); if (!s) return false; const L = shipNow();
+  s.p += n; EV.push({ t: 'tap', x, y, face: face || 1 });
+  if (s.p < L.work) return false;
+  S.site = null; S.ship++; tidyPicks();
   EV.push({ t: 'ship', stage: S.ship, name: L.name }); return true;
 }
 // Off to the belt. Everyone who walked the Moon gets a pod for the same job, with the rank they had earned; every
@@ -935,13 +948,13 @@ function launch() {
   // a Rover Driver's loads become a Tug's rocks: the rank is kept, and the count starts from what that rank takes
   for (const c of S.crew) { const m = ROLES[c.role].moon; if (m && m.ranks) { const rk = rankOf(c), t = ROLES[c.role].ranks; c.n = rk ? t[rk - 1] : Math.min(t[0] - 1, Math.floor(c.n * t[0] / m.ranks[0])); c.rk = rk; } }
   moonClear();
-  S.stage = 'belt'; S.lvl = MOON_LVL + 1; S.prog = {}; S.shipOn = false; S.launchAt = Math.max(1, S.playTime); S.bonk = 0; S.spawnT = 12; S.deepT = 20;
+  S.stage = 'belt'; S.lvl = MOON_LVL + 1; S.prog = {}; S.shipOn = false; S.site = null; S.launchAt = Math.max(1, S.playTime); S.bonk = 0; S.spawnT = 12; S.deepT = 20;
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; POKE.on = false; _heapT = 0;
   tidyPicks(); spawnRock(true, 0); stockDeep(); makePods();
   EV.push({ t: 'arrive', lvl: S.lvl }); return true;
 }
 const lightNow = () => (!onMoon() && !levelNow() && LIGHT[S.light]) || null;
-const buildNow = () => shipNow() || lightNow();            // whatever is being built out of the hold just now
+const buildNow = () => payNow() || lightNow();            // whatever is next to be built out of the hold
 function canLight() { const L = lightNow(); if (!L || S.coins < L.coins) return false; for (const k in L.need) if ((S.inv[k] || 0) < L.need[k]) return false; return true; }
 function buildLight() {
   if (!canLight()) return false; const L = lightNow();
@@ -1095,7 +1108,7 @@ function upkeep(dt) {
 // stage: where the outfit starts. A new one starts on the Moon; the busy outfit behind the title is out in the belt.
 function newGame(slot, demo, stage) {
   _bid = 1; _rate = {}; _rateT = 0; AWAY = null; _heapT = 0; _smeltWait = 0; _stampT = 0;
-  S = { v: 2, slot, stage: demo ? 'belt' : stage || 'moon', ship: 0, shipOn: false, launchAt: 0, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
+  S = { v: 2, slot, stage: demo ? 'belt' : stage || 'moon', ship: 0, shipOn: false, site: null, launchAt: 0, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
     spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, whacks: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now(),
     // smelt.on: which ores go in the Smelter (an ore not listed does, Plain Pebbles do not). cur, t: the bar in the furnace.
     smelt: { built: false, on: {}, cur: null, t: 0 }, bars: {}, barsMade: 0,
@@ -1136,6 +1149,7 @@ function loadGame(slot) {
   S.stage = o.S.stage === 'moon' ? 'moon' : 'belt';        // a save from before there was a Moon is out in the belt
   if (!o.S.stage) S.stamps.liftoff = S.stamps.liftoff || S.playTime || 1;                    // and has its Liftoff stamp, without a fuss
   S.best = Object.assign({ moor: 0, tugs: 0, piece: 0, top: 0 }, S.best);
+  S.site = S.site && shipNow() ? { p: Math.max(0, +S.site.p || 0) } : null;        // a stage half put up is still half put up
   for (const c of S.crew) c.rk = rankOf(c);    // ranks are worked out afresh, so a save from before there were ranks has them
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; moonClear();
   if (onMoon()) moonLoad(o.moon);

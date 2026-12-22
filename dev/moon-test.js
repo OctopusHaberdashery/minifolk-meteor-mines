@@ -92,12 +92,32 @@ let fails = 0; const check = (name, ok, note) => { console.log((ok ? 'ok   ' : '
   run(0.2);
   check('the last level on the Moon leads to the ship, not to the next level', S.lvl === MOON_LVL && S.shipOn && !levelNow() && run.ev.includes('shipon') && !run.ev.includes('level') && S.coins === c0 + L.coins && shipNow() === SHIP[0]);
   check('a stage wants everything on its list', !canShip() && !buildShip() && (S.inv = Object.assign({}, SHIP[0].need), S.coins = SHIP[0].coins - 1, !buildShip()) && S.ship === 0);
-  S.coins = SHIP[0].coins; S.inv.copper += 7; const ok = buildShip();
-  check('and is built out of the hold and the purse', ok && S.ship === 1 && S.coins === 0 && S.inv.copper === 7 && S.inv.pebble === 0 && shipNow() === SHIP[1]);
+  S.coins = SHIP[0].coins; S.inv.copper += 7; EV.length = 0; const ok = buildShip();
+  check('and is paid for out of the hold and the purse', ok && S.coins === 0 && S.inv.copper === 7 && S.inv.pebble === 0 && EV.some(e => e.t === 'site'));
+  check('which does not build it: the pad is now a building site', S.ship === 0 && !!siteNow() && siteFrac() === 0 && shipNow() === SHIP[0] && !canShip() && !buildShip() && !shipReady());
+  // the crew put it up by hand
+  const dg = M.folk[0], ca = M.folk[1]; lay(60, 60, 200, false); let carried = 0, hammered = 0, dug = 0, plateAt = null;
+  const t1 = run(400, () => { for (const f of M.folk) { if (f.st === 'carry' && f.plate) { carried++; if (!plateAt) plateAt = [f.x, f.y]; } if (f.st === 'build') hammered++; if (f.st === 'dig') dug++; } return S.ship === 1; });
+  check('everyone on foot downs tools, fetches a plate from the Depot and hammers it on at the pad', S.ship === 1 && carried > 0 && hammered > 0 && dug === 0 && !!plateAt && Math.hypot(plateAt[0] - HATCH.x, plateAt[1] - HATCH.y) < 8 && run.ev.includes('tap'), 'the Frame took two of them ' + Math.round(t1) + 's');
+  check('the last blow finishes the stage, and the next wants paying for', !siteNow() && run.ev.filter(e => e === 'ship').length === 1 && shipNow() === SHIP[1] && payNow() === SHIP[1]);
+  run(30); check('and then they go back to what they were doing', M.folk.some(f => f.st === 'dig') && M.folk.every(f => !f.plate));
+  // more hands, sooner done; and Fig is worth a couple
+  const raise = (crew, fig) => { moon(MOON_LVL, crew); S.shipOn = true; S.ship = 0; S.site = { p: 0 }; if (fig) figGo(0, 0); return run(900, () => S.ship === 1); };
+  const two = raise(['cutter', 'hauler']), five = raise(['cutter', 'hauler', 'cutter', 'hauler', 'scout']), withFig = raise(['cutter', 'hauler'], true);
+  check('more hands make shorter work, and Foreman Fig lends a good one when tapped onto the ship', five < two * 0.6 && withFig < two * 0.7 && two < 400, 'two: ' + Math.round(two) + 's, five: ' + Math.round(five) + 's, two and Fig: ' + Math.round(withFig) + 's');
+  moon(MOON_LVL, ['tug', 'cutter']); S.shipOn = true; S.site = { p: 0 }; run(20);
+  check('a Rover Driver stays with the rover', M.folk[0].st === 'park' && BUILDING[M.folk[1].st] === 1);
+  // a site half put up is saved as it stands
+  S.site.p = 40; saveGame(); S.site = null;
+  check('a stage half put up is still half put up after a save', loadGame(1) && !!siteNow() && S.site.p === 40 && S.ship === 0);
+  moon(MOON_LVL, ['cutter', 'hauler']); S.shipOn = true; S.ship = 1; S.coins = 0; S.inv = { copper: 7 };
   S.auto.copper = true; S.auto.tin = true; S.inv.copper = 0; bank('copper', SHIP[1].need.copper + 40); bank('tin', 30);
   check('a thing set to Auto keeps back what the next stage needs, and sells the rest', S.inv.copper === SHIP[1].need.copper && S.inv.tin === 30 && S.coins > 0, 'kept ' + S.inv.copper + ' Copper and ' + S.inv.tin + ' Tin');
+  S.site = { p: 0 }; S.auto.pebble = true; S.inv.pebble = 0; bank('pebble', SHIP[2].need.pebble + 25);
+  check('while a stage is going up, it keeps back what the one after wants', payNow() === SHIP[2] && S.inv.pebble === SHIP[2].need.pebble);
+  S.site = null;
   check('the ship cannot leave before she is finished', !launch() && S.stage === 'moon');
-  while (shipNow()) { const B = shipNow(); S.coins = B.coins; for (const k in B.need) S.inv[k] = B.need[k]; buildShip(); }
+  while (shipNow()) { const B = shipNow(); S.coins = B.coins; for (const k in B.need) S.inv[k] = B.need[k]; buildShip(); siteWork(B.work, 0, 0); }
   check('four stages and she is ready', S.ship === SHIP.length && shipReady() && !shipNow() && !canShip() && !levelNow());
   // saving and loading on the Moon
   lay(70, 90, 44, false); nug(20, 60, 2); nug(22, 60, 3); M.flag = M.rocks[0].id; figGo(-100, 100); run(40); saveGame();

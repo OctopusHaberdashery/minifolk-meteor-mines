@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — the numbers: ores, levels, crew, upgrades, and the Belt Beacon.
 'use strict';
 
-const VERSION = '0.6';
+const VERSION = '0.7';
 const SAVE_KEY = s => 'minifolk_meteor_mines_save_' + s;
 const SETTINGS_KEY = 'minifolk_meteor_mines_settings';
 const SLOTS = [1, 2, 3];
@@ -91,12 +91,13 @@ const CUT_LVL = 3;                 // the level that opens cut lines
 const FETCH_LVL = 2;               // the level that opens fetching rocks from the deep belt
 
 // after the Moon's levels: the ship, built in stages on the pad out of what is in the hold. Finished, it is the
-// station the outfit works from in the belt.
+// station the outfit works from in the belt. A stage that has been paid for is put up by hand: work is how many hammer
+// blows it takes.
 const SHIP = [
-  { name: 'the Frame', need: { pebble: 150, copper: 120 }, coins: 200 },
-  { name: 'the Hull', need: { copper: 250, tin: 120 }, coins: 400 },
-  { name: 'the Cabin', need: { pebble: 300, tin: 220 }, coins: 800 },
-  { name: 'the Engines', need: { copper: 350, tin: 320 }, coins: 1400 },
+  { name: 'the Frame', need: { pebble: 150, copper: 120 }, coins: 200, work: 110 },
+  { name: 'the Hull', need: { copper: 250, tin: 120 }, coins: 400, work: 170 },
+  { name: 'the Cabin', need: { pebble: 300, tin: 220 }, coins: 800, work: 230 },
+  { name: 'the Engines', need: { copper: 350, tin: 320 }, coins: 1400, work: 300 },
 ];
 // after the last level: the Belt Beacon, built in stages out of what is in the hold
 const LIGHT = [

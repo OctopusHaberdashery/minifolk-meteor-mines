@@ -60,6 +60,8 @@ const AUDIO = {
     else if (e.t === 'stamp') { this.tone(110, 0.12, 'square', 0.08, 0.6); [12, 19, 24].forEach((s, i) => this.tone(this.note(s + 12), 0.35, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.12 + i * 0.08)); }
     // on the Moon: picks, Fig's hammer, the airlock door, a Prospector's bleeper and what it finds
     else if (e.t === 'chip') { if (this.ok('chip', 0.07)) { this.tone(1500 + Math.random() * 900 + e.k * 120, 0.06, 'triangle', 0.045, 0.7); this.hiss(0.04, 0.05, 2600, 2); } }
+    else if (e.t === 'tap') { if (this.ok('tap', 0.09)) { this.tone(900 + Math.random() * 500, 0.05, 'square', 0.03, 0.6); this.hiss(0.03, 0.04, 3200, 2); } }
+    else if (e.t === 'site') { this.tone(this.note(7), 0.18, 'triangle', 0.12); this.tone(this.note(12), 0.3, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.12); }
     else if (e.t === 'whack') { if (this.ok('whack', 0.1)) { this.tone(190, 0.14, 'triangle', 0.13, 0.5); this.hiss(0.07, 0.09, 1200, 1); } }
     else if (e.t === 'door') { if (this.ok('door', 0.6)) { this.hiss(0.35, 0.06, 3400, 0.8); this.tone(520, 0.1, 'sine', 0.03, 1.4, null, this.ctx.currentTime + 0.05); } }
     else if (e.t === 'bleep') { if (this.ok('bleep', 0.4)) this.tone(1100 + e.k * 700, 0.07, 'square', 0.018); }

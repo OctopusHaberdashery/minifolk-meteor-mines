@@ -98,7 +98,7 @@ function stepTo(f, tx, ty, sp, dt) {
   const s = Math.min(d, sp * dt); let nx = f.x + dx / d * s, ny = f.y + dy / d * s;
   for (const B of BLOCKS) {
     const bx = nx - B[0], by = ny - B[1], q = Math.hypot(bx, by);
-    if (q < B[2] && Math.hypot(tx - B[0], ty - B[1]) >= B[2]) {          // in the way: slip round it, the shorter way
+    if (q < B[2] && Math.hypot(tx - B[0], ty - B[1]) >= B[2] && Math.hypot(f.x - B[0], f.y - B[1]) >= B[2] - 1) {          // in the way: slip round it, the shorter way (someone on the pad already just walks off it)
       const side = (dx * by - dy * bx) > 0 ? -1 : 1, k = B[2] / (q || 1);
       nx = B[0] + bx * k - by / (q || 1) * side * s * 0.9; ny = B[1] + by * k + bx / (q || 1) * side * s * 0.9;
     }
@@ -114,7 +114,7 @@ function say(f, what, sec) { f.em = what; f.et = sec || 1.6; }
 // ---------------------------------------------------------------- the crew
 function newFolk(c, n) {
   const f = { c, id: c.id, role: c.role, x: AIRLOCK.x, y: AIRLOCK.y, st: 'in', t: 0.5 + n * 0.8, air: airMax(), face: 1, step: 0, mv: false, sw: 0, hit: false, hold: [], rock: 0, nug: null, slot: 0, sx: 0, sy: 0,
-    em: null, et: 0, think: 0, wait: 0, site: 0, tip: 0, scan: 0, cx: 0, cy: 0 };
+    em: null, et: 0, think: 0, wait: 0, site: 0, tip: 0, scan: 0, cx: 0, cy: 0, plate: false, hits: 0, bslot: -1, cheer: 0 };
   if (c.role === 'tug') { f.x = PARK.x + (n % 3) * 9; f.y = PARK.y + ((n / 3) | 0) * 9; f.st = 'park'; f.t = 0; f.face = -1; }
   return f;
 }
@@ -293,7 +293,10 @@ function folkTick(f, dt) {
     }
     return;
   }
-  if (f.air < homeTime(f) + 5) { goHome(f, 'air'); return; }
+  if (f.air < homeTime(f) + 5) { downTools(f); goHome(f, 'air'); return; }
+  if (siteNow()) { builderTick(f, dt); return; }             // a stage of the ship is going up: every free pair of hands helps there first
+  if (BUILDING[f.st]) { downTools(f); f.st = 'idle'; f.think = 1.4; f.wait = 0; f.cheer = 1.4; say(f, 'star', 1.8); return; }      // done! a cheer, and back to work
+  if (f.cheer > 0) f.cheer -= dt;
   if (f.role === 'cutter') diggerTick(f, dt);
   else if (f.role === 'hauler') carrierTick(f, dt);
   else if (f.role === 'scout') prospectorTick(f, dt);
@@ -301,10 +304,36 @@ function folkTick(f, dt) {
 }
 // is there anything out there for this one? (asked at the airlock door)
 function hasWork(f) {
+  if (siteNow()) return true;
   if (f.role === 'cutter') { for (const b of M.rocks) if (!b.dead && b.crew < rockRoom(b)) return true; return false; }
   if (f.role === 'hauler') { if (f.hold.length) return true; for (const q of M.nugs) if (!q.dead && !q.by) return true; return false; }
   if (f.role === 'scout') { let far = 0; for (const b of M.rocks) if (!b.dead && b.far) far++; return far < farWanted() + 5; }
   return false;
+}
+
+// ---------------------------------------------------------------- the building site
+// A stage of the ship that has been paid for is put up by hand, the way a barn is raised back home. Everyone on foot
+// downs tools, fetches a hull plate from the Depot, carries it to the pad and hammers it on, then goes for another.
+// More hands, sooner done. Rover Drivers stay with their rovers.
+// where the builders stand: at either side of the ship and by its feet, so that the work itself can be seen
+const SITE_AT = [[-25, 8], [27, 13], [-27, 15], [24, 21], [-24, 22], [19, 27], [-19, 27], [9, 29], [-9, 29]];
+const BUILDING = { fetch: 1, carry: 1, build: 1 }, PLATE_HITS = 8, SITE_SPOTS = SITE_AT.length, FIG_SPOT = [0, 31];
+const siteSpot = n => SITE_AT[n % SITE_SPOTS];
+function downTools(f) { f.plate = false; f.bslot = -1; f.hits = 0; }
+function builderTick(f, dt) {
+  if (!BUILDING[f.st]) { leaveRock(f); dropClaim(f); f.st = 'fetch'; f.plate = false; f.bslot = -1; }
+  if (f.st === 'fetch') {                                   // to the Depot for a plate (and to empty a sack, if there is one)
+    if (!stepTo(f, HATCH.x + 2 + (f.id % 3) * 2, HATCH.y + 2, walkSpeed(), dt)) return;
+    if (f.hold.length) { f.c.n += f.hold.length; for (const k of f.hold) collect(k, HATCH.x, HATCH.y - 6); f.hold.length = 0; }
+    const used = {}; for (const q of M.folk) if (q !== f && BUILDING[q.st] && q.bslot >= 0) used[q.bslot] = 1;
+    let n = 0; for (let i = 0; i < SITE_SPOTS && used[n]; i++) n = (n + 1) % SITE_SPOTS;
+    f.bslot = n; f.plate = true; f.st = 'carry'; return;
+  }
+  const p = siteSpot(f.bslot);
+  if (f.st === 'carry') { if (stepTo(f, p[0], p[1], walkSpeed() * 0.9, dt)) { f.st = 'build'; f.sw = 0; f.hit = false; f.hits = 0; f.plate = false; f.face = p[0] > 2 ? -1 : 1; } return; }
+  f.mv = false; f.sw += dt / SWING;                         // hammering it on
+  if (!f.hit && f.sw >= 0.55) { f.hit = true; f.hits++; if (siteWork(1, f.x + f.face * 6, f.y - 5, f.face)) return; }
+  if (f.sw >= 1) { f.sw -= 1; f.hit = false; if (f.hits >= PLATE_HITS) { f.st = 'fetch'; f.hits = 0; } }
 }
 
 // ---------------------------------------------------------------- Foreman Fig
@@ -312,15 +341,27 @@ function hasWork(f) {
 // mean "this one first". Tap the ground and Fig walks there.
 function figGo(x, y) {
   const F = M.fig, b = rockAt(x, y);
+  if (!b && siteNow() && Math.hypot(x, y) < 26) { F.rock = 0; F.st = 'site'; F.auto = false; return null; }       // tap the ship going up, and Fig lends a hand
   if (b) { M.flag = b.id; F.rock = b.id; F.st = 'go'; F.auto = false; EV.push({ t: 'flag', x: b.x, y: b.y }); return b; }
   F.rock = 0; F.st = 'walk'; F.tx = clamp(x, -MOON_R, MOON_R); F.ty = clamp(y, HORIZON + 6, MOON_R); return null;
 }
 function figTick(dt) {
   const F = M.fig; let b = rockById(F.rock);
+  if (F.cheer > 0) F.cheer -= dt;
+  if (F.st === 'site') {                                    // hammering at the ship: the foreman is worth a couple of hands
+    if (!siteNow()) { F.st = 'idle'; F.think = 1.6; F.cheer = 1.4; F.mv = false; return; }
+    const p = FIG_SPOT;
+    if (Math.hypot(F.x - p[0], F.y - p[1]) > 1 && !stepTo(F, p[0], p[1], walkSpeed() * 1.25, dt)) return;
+    F.mv = false; F.face = 1; F.sw += dt / SWING;
+    if (!F.hit && F.sw >= 0.55) { F.hit = true; siteWork(1, F.x + 6, F.y - 5, 1); }
+    if (F.sw >= 1) { F.sw -= 1; F.hit = false; }
+    return;
+  }
   if (F.st === 'walk') { if (stepTo(F, F.tx, F.ty, walkSpeed() * 1.25, dt)) F.st = 'idle'; return; }
   if (!b) {
     F.mv = false; if (F.rock) { F.rock = 0; F.st = 'idle'; F.think = 0.6; }
     F.think -= dt; if (F.think > 0) return; F.think = 0.8;
+    if (siteNow()) { F.st = 'site'; F.auto = true; return; }             // nothing in hand and the ship going up: to the pad
     // nothing in hand: the nearest boulder within a short walk will do
     let best = null, bd = 95; for (const q of M.rocks) if (!q.dead) { const d = Math.hypot(q.x - F.x, q.y - F.y); if (d < bd) { bd = d; best = q; } }
     if (best) { F.rock = best.id; F.st = 'go'; F.auto = true; }
@@ -367,7 +408,7 @@ function moonTick(dt) {
 }
 
 // ---------------------------------------------------------------- a new plain, saving
-function moonClear() { M.rocks.length = 0; M.nugs.length = 0; M.folk.length = 0; M.falls.length = 0; M.flag = 0; M.rid = 1; M.t = 0; M.fallN = 0; M.tk = 0; M.fig = { x: -14, y: -40, st: 'idle', rock: 0, tx: 0, ty: 0, face: 1, step: 0, mv: false, sw: 0, hit: false, think: 1.5, auto: false, id: 0 }; }
+function moonClear() { M.rocks.length = 0; M.nugs.length = 0; M.folk.length = 0; M.falls.length = 0; M.flag = 0; M.rid = 1; M.t = 0; M.fallN = 0; M.tk = 0; M.fig = { x: -14, y: -40, st: 'idle', rock: 0, tx: 0, ty: 0, face: 1, step: 0, mv: false, sw: 0, hit: false, think: 1.5, auto: false, id: 0, cheer: 0 }; }
 function moonNew() {
   // a first boulder right by the track, a handful a short walk off, and the big ones far out
   const b0 = newBoulder(-34, 34, 22, false, false); M.rocks.push(b0);

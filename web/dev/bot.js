@@ -4,7 +4,8 @@
 
 function botThink() {
   if (onMoon()) {                              // on foot: keep Foreman Fig at a boulder near the Depot
-    if (!rockById(M.fig.rock)) { let pk = null, pd = 1e9; for (const b of M.rocks) { const d = Math.hypot(b.x - HATCH.x, b.y - HATCH.y); if (!b.dead && d < pd) { pd = d; pk = b; } } if (pk) figGo(pk.x, pk.y - pk.r * 0.35); }
+    if (siteNow()) { if (M.fig.st !== 'site') figGo(0, 0); }      // the ship is going up: Fig lends a hand
+    else if (!rockById(M.fig.rock)) { let pk = null, pd = 1e9; for (const b of M.rocks) { const d = Math.hypot(b.x - HATCH.x, b.y - HATCH.y); if (!b.dead && d < pd) { pd = d; pk = b; } } if (pk) figGo(pk.x, pk.y - pk.r * 0.35); }
   }
   // point the Poker at ore in the nearest rock
   let best = null, bd = 1e9;

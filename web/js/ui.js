@@ -64,7 +64,7 @@ function openHelp() {
   const hold = IS_PC ? 'Hold the mouse button' : 'Hold a finger';
   modal('<h2>How to play</h2><div class="p" style="text-align:left">' +
     '<p><b>Start on the Moon, on foot.</b> A new outfit sets up outside Dragonmelon Dome. You are Foreman Fig: tap a boulder and Fig walks over and sets about it with the hammer, and the flag on it tells the crew to take that one first. Diggers swing picks, Carriers sack up the nuggets and bring them to the Depot, and everyone goes back through the airlock for air now and then. Later, Rover Drivers fetch loads from the far plain and Prospectors dig up buried lodes.</p>' +
-    '<p><b>Build the ship.</b> Three levels in, the crew start building a ship on the pad out of what is in the Hold. Launch it and the whole outfit moves out to the belt: everyone gets a pod for the job they did on foot, and the tools, coins and hold come along.</p>' +
+    '<p><b>Build the ship.</b> Three levels in, the crew start building a ship on the pad out of what is in the Hold, in four stages. Pay for a stage and everyone on foot downs tools to put it up by hand: plates are carried over from the Depot and hammered on inside the scaffolding, and more hands make shorter work. Tap the ship and Fig joins in. Launch it and the whole outfit moves out to the belt: everyone gets a pod for the job they did on foot, and the tools, coins and hold come along.</p>' +
     '<p><b>Break rocks.</b> Out in the belt, ' + hold.toLowerCase() + ' on a rock and the Poker chips it away. Every rock is made of little cells, and whatever you cut loose really does fly off.</p>' +
     '<p><b>Bring chunks home.</b> Chunks that reach the hopper are yours. Haulers fetch the strays, and Cutters keep cutting while you rest. In <b>Crew</b> you can tell each Hauler what to fetch first: the nearest chunks, whatever the goal still needs, or one ore.</p>' +
     '<p><b>Fetch the big ones.</b> The best rocks turn slowly in the deep belt. Tap one, then ask for Tugs. One Tug can only crawl with a big rock; several together bring it home far sooner. Scouts show what is inside before you commit.</p>' +
@@ -205,6 +205,7 @@ function goalHTML() {
   const L = levelNow();
   if (L) return '<div class="gt">' + ico('star') + '<span>Level ' + S.lvl + ' · ' + L.name + '</span></div><div class="reqs">' + Object.keys(L.goals).map(k => req(k, S.prog[k] || 0, L.goals[k])).join('') + '</div>';
   const Sh = shipNow();
+  if (Sh && siteNow()) return '<div class="gt">' + ico('ship') + '<span>The ship · ' + Sh.name + ' is going up</span></div><div class="reqs"><div class="req">' + ico('m_poker') + '<span class="n">' + Math.floor(siteFrac() * 100) + '%</span><div class="bar"><i style="width:' + siteFrac() * 100 + '%"></i></div></div></div>';
   if (Sh) return '<div class="gt">' + ico('ship') + '<span>The ship · ' + Sh.name + '</span></div><div class="reqs">' + Object.keys(Sh.need).map(k => req(k, S.inv[k] || 0, Sh.need[k])).join('') + req('coin', S.coins, Sh.coins) + '</div>';
   if (shipReady()) return '<div class="gt">' + ico('ship') + '<span>The ship is ready to launch!</span></div>';
   const B = lightNow();
@@ -215,7 +216,7 @@ function updateHud(dt) {
   const L = UI.last, c = Math.floor(S.coins);
   if (L.coins !== c) { $('hCoinN').textContent = fmt(c); L.coins = c; }
   const lv = levelNow(), B = buildNow();
-  const gk = S.stage + S.ship + '|' + S.lvl + '|' + S.light + '|' + (lv ? Object.keys(lv.goals).map(k => S.prog[k] || 0).join(',') : B ? Object.keys(B.need).map(k => S.inv[k] || 0).join(',') + (S.coins >= B.coins) : '');
+  const gk = S.stage + S.ship + '|' + S.lvl + '|' + S.light + '|' + (siteNow() ? 's' + Math.floor(siteFrac() * 100) : '') + '|' + (lv ? Object.keys(lv.goals).map(k => S.prog[k] || 0).join(',') : B ? Object.keys(B.need).map(k => S.inv[k] || 0).join(',') + (S.coins >= B.coins) : '');
   if (L.goal !== gk) { $('hGoal').innerHTML = goalHTML(); L.goal = gk; }
   const ak = (S.bonk > 0 ? Math.ceil(S.bonk) : 0) + '|' + (canLight() ? 1 : 0) + (canShip() ? 2 : 0) + (shipReady() && !R.lift ? 4 : 0);
   if (L.alerts !== ak) {
@@ -244,7 +245,7 @@ function hintTick(dt) {
     else if (!k && !S.seen.n3 && S.seen.n2 && S.lvl >= 2) { k = 'n3'; t = 'The boulder I am sent to gets a <b>flag</b>, and the Diggers take a flagged boulder first. The big ones are far out on the plain: drag to look around, or tap the radar.'; }
     else if (!k && !S.seen.n4 && S.lvl >= ROLES.tug.lvl && S.seen.n3) { k = 'n4'; t = '<b>Rover Drivers</b> are in. It is a long walk home from the far plain with a sack. A rover parks by the diggings out there and brings the nuggets back by the load.'; }
     else if (!k && !S.seen.n6 && S.lvl >= ROLES.scout.lvl) { k = 'n6'; t = '<b>Prospectors</b> are in. They walk the far plain with a bleeper and dig up buried <b>lodes</b>: big boulders, thick with Tin.'; }
-    else if (!k && !S.seen.m1 && shipNow()) { k = 'm1'; t = 'Time to build the <b>ship</b>. She is made from what is in the <b>Hold</b>, so go easy on the selling. A thing set to Auto keeps back what the next stage needs. Tap the goal up top to see the list.'; }
+    else if (!k && !S.seen.m1 && shipNow()) { k = 'm1'; t = 'Time to build the <b>ship</b>. She is made from what is in the <b>Hold</b>, so go easy on the selling. A thing set to Auto keeps back what the next stage needs. Pay for a stage in <b>Goals</b> and everyone downs tools to put it up, plate by plate.'; }
     else if (!k && !S.seen.m2 && shipReady() && !R.lift) { k = 'm2'; t = 'She is ready. Buy what you still want from the Moon, then open <b>Goals</b> and press <b>Launch</b>. Crew, tools, coins and hold all come along.'; }
   }
   else if (!S.seen.m3 && S.launchAt > 0 && S.playTime - S.launchAt < 600) { k = 'm3'; t = 'Welcome to the belt. No more walking: everyone has a <b>pod</b> for the job they did on foot, and my hammer is a laser now, the <b>Poker</b>. Nothing lies still out here. Rocks drift and turn, and a loose piece can bump the station.'; }
@@ -348,10 +349,10 @@ const PAN = {
           '<button class="btn green" data-act="launch">Launch</button></div></div>';
         else h += '<p class="p">' + (L ? 'After level ' + MOON_LVL + ' the crew build a ship on the pad to take the outfit out to the belt, where the good rocks are.' : 'The crew are building a ship on the pad to take the outfit out to the belt.') + ' She is built from what is in the hold, so do not sell quite everything.</p>';
         SHIP.forEach((B, i) => {
-          const done = i < S.ship, now = S.shipOn && i === S.ship;
+          const done = i < S.ship, now = S.shipOn && i === S.ship, up = now && !!siteNow();
           h += '<div class="card' + (done ? ' sel' : now ? '' : ' locked') + '"><div class="row">' + ico('ship', 'lg') + '<div class="grow"><div class="t">' + (i + 1) + '. ' + B.name.replace(/^the /, 'The ') + (done ? ' ✓' : '') + '</div>' +
-            (now ? Object.keys(B.need).map(k => bar(k, S.inv[k] || 0, B.need[k])).join('') + bar('coin', S.coins, B.coins) : '<div class="s">' + Object.keys(B.need).map(k => fmt(B.need[k]) + ' ' + MAT[k].name).join(', ') + ' and ' + fmt(B.coins) + ' coins</div>') + '</div>' +
-            (now ? '<button class="btn green sm' + (canShip() ? '' : ' poor') + '" data-act="ship">Build</button>' : '') + '</div></div>';
+            (up ? '<div class="s">Paid for, and going up: <span class="n" data-live="site"></span>. Everyone on foot is at the pad with plates and hammers. Tap the ship and Fig lends a hand.</div><div class="bar"><i data-bar="site"></i></div>' : now ? Object.keys(B.need).map(k => bar(k, S.inv[k] || 0, B.need[k])).join('') + bar('coin', S.coins, B.coins) : '<div class="s">' + Object.keys(B.need).map(k => fmt(B.need[k]) + ' ' + MAT[k].name).join(', ') + ' and ' + fmt(B.coins) + ' coins</div>') + '</div>' +
+            (now && !up ? '<button class="btn green sm' + (canShip() ? '' : ' poor') + '" data-act="ship">Build</button>' : '') + '</div></div>';
         });
         h += '<p class="s" style="text-align:center">Out in the belt: ' + (LEVELS.length - MOON_LVL) + ' more levels, eight more ores, and the Belt Beacon.</p>';
       }
@@ -403,6 +404,7 @@ function liveTick() {
   for (const s of el.querySelectorAll('[data-live]')) {
     const a = s.dataset.live.split(':'); let t = '';
     if (a[0] === 'inv') t = fmt(S.inv[a[1]] || 0);
+    else if (a[0] === 'site') t = Math.floor(siteFrac() * 100) + '%';
     else if (a[0] === 'price') { const up = priceTrend(a[1]) > 0; t = price(a[1]).toFixed(1) + (up ? ' <span style="color:#3f7f25">▲</span>' : ' <span style="color:#b03a2a">▼</span>'); }
     else if (a[0] === 'worth') { let w = 0; const B = buildNow(); for (let k = 1; k < NM; k++) { const id = MATS[k].id; w += Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0)) * price(id) + (S.bars[id] || 0) * (MATS[k].husk ? 0 : barWorth(id)); } t = fmt(w); }
     else if (a[0] === 'crew') { const c = S.crew.find(x => x.id === +a[1]); if (c) t = fmt(c.n) + ' ' + roleOf(c.role).did; }
@@ -418,6 +420,7 @@ function liveTick() {
   for (const s of el.querySelectorAll('[data-bar]')) {
     const a = s.dataset.bar.split(':'); let f = 0;
     if (a[0] === 'smelt') f = S.smelt.cur ? S.smelt.t / smeltTime() : 0;
+    else if (a[0] === 'site') f = siteFrac();
     else if (a[0] === 'rank') { const c = S.crew.find(x => x.id === +a[1]); if (c) { const R0 = ranksOf(c), rk = c.rk || 0, lo = rk ? R0[rk - 1] : 0; f = rk >= R0.length ? 1 : (c.n - lo) / (R0[rk] - lo); } }
     const w = Math.round(clamp(f, 0, 1) * 100) + '%'; if (s.style.width !== w) s.style.width = w;
   }
@@ -488,7 +491,7 @@ const ACT = {
   },
   castoff() { const b = UI.sel; if (b && b.moored) { castOff(b); AUDIO.ui('tap'); toast(esc(b.name) + ' has been cast off.', false, 'mast'); rockCard(); } },
   pop() { const b = UI.sel; if (!b) return; b.pop = !b.pop; AUDIO.ui('tap'); rockCard(); },
-  ship() { if (buildShip()) AUDIO.ui('buy'); else { AUDIO.ui('no'); toast('The crew need everything on the list first.', true, 'ship'); } },
+  ship() { if (buildShip()) { AUDIO.ui('buy'); closePanel(); } else { AUDIO.ui('no'); toast(siteNow() ? 'One stage at a time: this one is still going up.' : 'The crew need everything on the list first.', true, 'ship'); } },
   launch() {
     if (!shipReady() || R.lift) return;
     closePanel(); UI.sel = null; UI.cut = false; POKE.on = false; rockCard(); S.seen.m2 = 1;
@@ -518,6 +521,11 @@ function uiEvent(e) {
   }
   else if (e.t === 'shipon') {
     banner('Now for the ship!', '+' + fmt(e.coins) + ' coins · built from what is in the hold', 'ship');
+    UI.last = {}; if (UI.panel) renderPanel(); saveGame();
+  }
+  else if (e.t === 'site') {
+    toast('The crew are putting up ' + esc(e.name) + '. Tap the ship and Fig lends a hand.', false, 'ship');
+    { const f = fitAt(); flyTo(0, 2, Math.max(CAM.z, Math.min(CAM.zMax, f.z * 1.7))); }      // come and watch
     UI.last = {}; if (UI.panel) renderPanel(); saveGame();
   }
   else if (e.t === 'ship') {

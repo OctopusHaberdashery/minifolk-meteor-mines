@@ -63,7 +63,8 @@ function part(x, y, vx, vy, life, col, big) {
 }
 function renderEvent(e) {
   const rich = quality().parts > 500;
-  if (onMoon() && (e.t === 'chip' || e.t === 'whack' || e.t === 'lode' || e.t === 'door' || e.t === 'flag' || e.t === 'bleep' || e.t === 'tip')) { moonEvent(e); return; }
+  if (onMoon() && (e.t === 'chip' || e.t === 'whack' || e.t === 'lode' || e.t === 'door' || e.t === 'flag' || e.t === 'bleep' || e.t === 'tip' || e.t === 'tap')) { moonEvent(e); return; }
+  if (onMoon() && e.t === 'ship') moonEvent(e);
   if (e.t === 'cell') { const P = PAL_CSS[e.k]; for (let n = rich ? 4 : 2; n > 0; n--) part(e.x, e.y, rand(-5, 5), rand(-5, 5), rand(0.4, 1.1), P[n % 2 ? 3 : 2], false); if (e.k > 1) part(e.x, e.y, rand(-2, 2), rand(-2, 2), 0.5, '#ffffff', false); }
   else if (e.t === 'got') { const P = PAL_CSS[e.k]; part(e.x, e.y, rand(-3, 3), rand(-9, -4), 0.7, P[1], true); if (e.k > 1) R.flash = Math.min(1, R.flash + 0.25); }
   else if (e.t === 'scoop') part(e.x, e.y, 0, -4, 0.35, '#ffffff', false);

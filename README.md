@@ -14,7 +14,11 @@ Depot, Rover Drivers fetch them by the trailer-load from the far diggings, and P
 bleeper and dig up buried lodes. Everyone works on a tank of air and walks home through the airlock for another. You
 are Foreman Fig, in the yellow helmet: tap a boulder and Fig walks over and sets about it with the hammer, and the
 flag on it tells the crew to take that one first. Meteors keep the plain stocked. Three levels in, the crew build a
-ship on the pad from what is in the hold, in four stages.
+ship on the pad from what is in the hold, in four stages. A stage that has been paid for is raised by hand, the way
+buildings go up in Minifolk Meadows: everyone on foot fetches hull plates from the Depot and hammers them on, and the
+stage rises piece by piece from the ground up inside scaffolding, with a hoist on the gantry, a stack of plates that
+goes down and a sign that says how far along it is. More hands make shorter work, and Fig lends one when you tap the
+ship.
 
 **Launch it** and the whole outfit moves out to the belt at level 4. Everyone gets a pod for the job they did on foot
 (a Digger becomes a Cutter, a Carrier a Hauler, a Rover Driver a Tug, a Prospector a Scout) and keeps their rank,
@@ -64,7 +68,7 @@ Add `?dev=8` to the address to run the game eight times faster.
 ## Testing
 
     node dev/run-bot.js 14     # the autoplayer plays up to 14 game hours, from the Moon on, and reports when each level fell
-    node dev/moon-test.js      # the Moon: walking, digging, carrying, air, Fig, rovers, lodes, meteors, the ship, the launch, older saves
+    node dev/moon-test.js      # the Moon: walking, digging, carrying, air, Fig, rovers, lodes, meteors, raising the ship, the launch, older saves
     node dev/cut-test.js       # cut lines split rocks; a save loads back the same
     node dev/feature-test.js   # towing speeds, Hard Husk, Pops, saves old and new
     node dev/haul-test.js      # how fast four Haulers clear a strewn yard, and whether any get stuck

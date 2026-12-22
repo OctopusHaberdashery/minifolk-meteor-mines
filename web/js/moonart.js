@@ -15,8 +15,9 @@ function suitSprite(role, headId, pose, frame, sack) {
   const c = newCanvas(SUIT_W, SUIT_H), g = c.getContext('2d'), fig = role === 'fig', col = fig ? '#8a5ac8' : ROLES[role].col, hd = HEAD[headId] || HEADS[0];
   const box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(x, y, w, h); };
   const SU = '#f4ecd8', SU_D = '#cdbf9e', SU_L = '#fffaf0', BOOT = '#7a7494', shell = fig ? '#f2c23a' : SU, shellD = fig ? '#c08a1a' : SU_D;
-  const walk = pose === 'walk', ph = walk ? frame / WALK_FRAMES * TAU : 0;
-  const bob = walk ? (Math.cos(ph * 2) > 0.3 ? -1 : 0) : pose === 'dig' && frame === 2 ? 1 : 0;          // a little hop at each step
+  const walk = pose === 'walk' || pose === 'carry', ph = walk ? frame / WALK_FRAMES * TAU : 0;
+  const carry = pose === 'carry', build = pose === 'build';
+  const bob = walk ? (Math.cos(ph * 2) > 0.3 ? -1 : 0) : (pose === 'dig' || build) && frame === 2 ? 1 : 0;          // a little hop at each step
   const by = 3 + bob;                                       // top of the helmet
   // legs: the far one first, and darker
   if (pose !== 'sit') for (let n = 0; n < 2; n++) {
@@ -39,14 +40,17 @@ function suitSprite(role, headId, pose, frame, sack) {
   const arm = (x0, y0, x1, y1) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / (n || 1)), y = Math.round(y0 + (y1 - y0) * i / (n || 1)); box(x - 1, y - 1, 3, 3, INK); } for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / (n || 1)), y = Math.round(y0 + (y1 - y0) * i / (n || 1)); px(g, x, y, i === n ? shade(col, -0.2) : SU); } };
   const stick = (x0, y0, x1, y1, co) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 0; i <= n; i++) px(g, Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), co); };
   const sy = by + 9;
-  if (pose === 'dig') {
+  if (pose === 'dig' || build) {
     // a pick (or Fig's hammer) swung from over the shoulder down onto the rock
     const A = [[12, sy - 2, 13, 2], [14, sy, 19, sy - 5], [14, sy + 2, 19, sy + 6]][frame], hx = A[2], hy = A[3];
     arm(11, sy, A[0], A[1]); stick(A[0], A[1], hx, hy, '#8a5a32');
-    if (fig) { const q = [[-2, -2], [0, -3], [0, 0]][frame]; box(hx + q[0] - 1, hy + q[1] - 1, 6, 5, INK); box(hx + q[0], hy + q[1], 4, 3, '#aab4c0'); box(hx + q[0], hy + q[1], 4, 1, '#dfe6ee'); }
+    if (fig || build) { const q = [[-2, -2], [0, -3], [0, 0]][frame]; box(hx + q[0] - 1, hy + q[1] - 1, 6, 5, INK); box(hx + q[0], hy + q[1], 4, 3, '#aab4c0'); box(hx + q[0], hy + q[1], 4, 1, '#dfe6ee'); }
     else if (frame === 0) { stick(hx - 3, hy + 1, hx - 1, hy - 1, INK); stick(hx - 1, hy - 1, hx + 2, hy - 1, INK); stick(hx + 2, hy - 1, hx + 4, hy + 1, INK); stick(hx - 2, hy, hx, hy - 1, '#dfe6ee'); stick(hx, hy - 1, hx + 3, hy, '#aab4c0'); }
     else if (frame === 1) { stick(hx - 2, hy - 3, hx + 1, hy - 1, '#dfe6ee'); stick(hx + 1, hy - 1, hx + 2, hy + 3, '#aab4c0'); px(g, hx + 2, hy + 4, INK); px(g, hx - 3, hy - 3, INK); }
     else { stick(hx - 3, hy - 2, hx, hy, '#aab4c0'); stick(hx, hy, hx + 3, hy - 1, '#dfe6ee'); px(g, hx + 1, hy + 1, INK); px(g, hx + 4, hy - 1, INK); px(g, hx - 4, hy - 2, INK); }
+  } else if (carry) {
+    // a hull plate carried over the head, one hand up to steady it
+    arm(12, sy, 14, sy - 5); box(3, by - 3, 15, 4, INK); box(4, by - 2, 13, 2, '#aab4c0'); box(4, by - 2, 13, 1, '#dfe6ee'); px(g, 6, by - 1, '#6a7482'); px(g, 14, by - 1, '#6a7482');
   } else if (pose === 'rake') {
     arm(11, sy, 13, sy + 3); stick(13, sy + 3, 18, sy + 8, '#8a5a32'); box(17, sy + 8, 4, 1, '#aab4c0'); px(g, 17, sy + 9, '#6a7482'); px(g, 19, sy + 9, '#6a7482'); px(g, 20, sy + 9, '#6a7482');
   } else if (pose === 'scan') {
