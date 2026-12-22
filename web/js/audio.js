@@ -58,6 +58,14 @@ const AUDIO = {
     else if (e.t === 'smelter') { this.tone(90, 0.6, 'sine', 0.25, 0.6); this.hiss(0.6, 0.15, 600, 0.6); [7, 12, 19].forEach((s, i) => this.tone(this.note(s), 0.4, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.25 + i * 0.1)); }
     else if (e.t === 'rank') [7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.3, 'triangle', 0.11, 0, null, this.ctx.currentTime + i * 0.1));
     else if (e.t === 'stamp') { this.tone(110, 0.12, 'square', 0.08, 0.6); [12, 19, 24].forEach((s, i) => this.tone(this.note(s + 12), 0.35, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.12 + i * 0.08)); }
+    // on the Moon: picks, Fig's hammer, the airlock door, a Prospector's bleeper and what it finds
+    else if (e.t === 'chip') { if (this.ok('chip', 0.07)) { this.tone(1500 + Math.random() * 900 + e.k * 120, 0.06, 'triangle', 0.045, 0.7); this.hiss(0.04, 0.05, 2600, 2); } }
+    else if (e.t === 'whack') { if (this.ok('whack', 0.1)) { this.tone(190, 0.14, 'triangle', 0.13, 0.5); this.hiss(0.07, 0.09, 1200, 1); } }
+    else if (e.t === 'door') { if (this.ok('door', 0.6)) { this.hiss(0.35, 0.06, 3400, 0.8); this.tone(520, 0.1, 'sine', 0.03, 1.4, null, this.ctx.currentTime + 0.05); } }
+    else if (e.t === 'bleep') { if (this.ok('bleep', 0.4)) this.tone(1100 + e.k * 700, 0.07, 'square', 0.018); }
+    else if (e.t === 'lode') { this.hiss(0.4, 0.12, 500, 0.6); [0, 4, 7, 12].forEach((s, i) => this.tone(this.note(s + 12), 0.3, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.1 + i * 0.07)); }
+    else if (e.t === 'flag') this.tone(this.note(19), 0.12, 'triangle', 0.08);
+    else if (e.t === 'tip') { if (this.ok('tip', 0.3)) this.hiss(0.2, 0.07, 1500, 0.8); }
     else if (e.t === 'fall') { if (this.ok('fall', 0.4)) this.tone(1500, 1.5, 'sine', 0.06, 0.18); }
     else if (e.t === 'land') { this.tone(64, 0.7, 'sine', Math.min(0.4, 0.2 + e.r * 0.008), 0.45); this.hiss(0.6, 0.22, 260, 0.6); this.hiss(0.2, 0.12, 1800, 0.8); }
     else if (e.t === 'ship') { this.tone(190, 0.1, 'square', 0.07, 0.7); this.hiss(0.25, 0.1, 2600, 1.2); [0, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.45, 'triangle', 0.13, 0, null, this.ctx.currentTime + 0.15 + i * 0.1)); }

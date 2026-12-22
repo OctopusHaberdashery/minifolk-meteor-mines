@@ -1,13 +1,16 @@
 // Minifolk Meteor Mines — the belt itself: rocks made of cells, how they break, drift and bump,
 // the loose chunks, the pods and what they earn. Nothing in this file touches the page, so it also runs headless.
+// The outfit's first leg, on foot on the Moon, is in moon.js; the money, the crew, the levels and the saves are shared.
 'use strict';
 
 let S = null;                                  // everything that is saved
-const W = { bodies: [], chunks: [], pods: [], falls: [], t: 0 };   // falls: meteors on their way down to the Moon
-// S.stage is 'moon' or 'belt'. The same crew, tools and rocks work in both; what differs is that on the Moon a rock
-// lies where it is put, new ones fall out of the sky, and everything is south of the horizon.
+const W = { bodies: [], chunks: [], pods: [], t: 0 };
+// S.stage is 'moon' or 'belt'. An outfit starts on the Moon and launches to the belt; nothing here runs until it has.
 const onMoon = () => !!S && S.stage === 'moon';
 const fieldR = () => onMoon() ? MOON_R : FIELD_R;
+// what a job or a tool is called just now: on the Moon they go by other names
+const roleOf = r => onMoon() ? ROLES_MOON[r] : ROLES[r];
+const upOf = u => onMoon() && u.moon ? u.moon : u;
 const EV = [];                                 // things that happened this tick, for the picture and the sound
 const POKE = { on: false, x: 0, y: 0, hx: 0, hy: 0, hit: false, w: 0 };   // the player's own laser
 let AWAY = null;                               // what came in while the game was closed
@@ -37,22 +40,23 @@ const crewCap = () => 3 + 2 * upLvl('bunk');
 const spawnEvery = () => 50 * Math.pow(0.9, upLvl('radio'));
 const tugPull = () => 260 * Math.pow(1.3, upLvl('winch'));
 const towSpeed = (b, tugs) => clamp(TOW_K * tugs * tugPull() / b.mass, 0.3, 4.5);
-const berths = () => onMoon() ? 3 : 3 + upLvl('mast');
-const MOON_BERTHS = [Math.PI / 2, Math.PI / 12, Math.PI * 11 / 12];         // the stands by the pad: south, east, west
-const berthAng = k => onMoon() ? MOON_BERTHS[k % 3] : -Math.PI / 2 + k * TAU / berths();
+const berths = () => 3 + upLvl('mast');
+const berthAng = k => -Math.PI / 2 + k * TAU / berths();
 const autoReach = () => WORK_R + 70 + 85 * upLvl('radio');       // how far an idle Tug goes for a rock nobody asked for
 const popReload = () => 45 * Math.pow(0.85, upLvl('pip'));
 const popRays = () => 3 + (upLvl('pip') >> 1);
-const deepWanted = () => onMoon() ? Math.round(8 + S.lvl * 2) : Math.min(DEEP_MAX, Math.round(12 + S.lvl * 1.5));
+const deepWanted = () => Math.min(DEEP_MAX, Math.round(12 + S.lvl * 1.5));
 // ---------------------------------------------------------------- what a Minifolk's rank changes
 // c.n is the work one Minifolk has done; c.rk is the rank that has earned (0 is a Greenhorn). The rank is kept on the
 // crew member, so reaching a new one can be noticed and announced.
-const rankOf = c => { const t = ROLES[c.role].ranks; let r = 0; while (r < t.length && c.n >= t[r]) r++; return r; };
+// what it takes to earn each rank: a rover's loads come quicker than a Tug's rocks, so on the Moon it takes more of them
+const ranksOf = c => { const r = ROLES[c.role]; return (onMoon() && r.moon && r.moon.ranks) || r.ranks; };
+const rankOf = c => { const t = ranksOf(c); let r = 0; while (r < t.length && c.n >= t[r]) r++; return r; };
 const rankBoost = c => ROLES[c.role].step * (c.rk || 0);         // per cent, or for a Hauler so many chunks
 const rankMul = c => 1 + rankBoost(c) / 100;
 const basketOf = c => basketSize() + (c.role === 'hauler' ? rankBoost(c) : 0);
-const perkWords = (role, rk) => rk > 0 ? ROLES[role].perk.replace('{n}', ROLES[role].step * rk) + '.' : '';
-const nextRankAt = c => ROLES[c.role].ranks[c.rk || 0] || 0;     // the count that earns the next rank; 0 at the top
+const perkWords = (role, rk) => rk > 0 ? roleOf(role).perk.replace('{n}', ROLES[role].step * rk) + '.' : '';
+const nextRankAt = c => ranksOf(c)[c.rk || 0] || 0;     // the count that earns the next rank; 0 at the top
 
 // How fast a tool gets through one cell, in cells a second. Hard Husk shrugs off ordinary laser upgrades: only
 // Piercing Prisms and a Borer's drill make a real dent in it.
@@ -70,7 +74,7 @@ function newBody(w, h, cells) {
     // Tug counts for more than one). want: how many the player asked for.
     // moored: tied up at a berth by the station. deep: turning with the deep belt. seen: somebody has had a proper look inside.
     name: '', tugs: [], held: 0, pull: 0, want: 0, moored: false, berth: -1, rel: 0, deep: false, orbit: 0, seen: true, scan: 0, scout: 0, scoutT: 0,
-    pop: false, popped: 0, popper: 0, popT: 0, fuse: 0, roll: 0, rx: 0, ry: 0 };
+    pop: false, popped: 0, popper: 0, popT: 0, fuse: 0 };
 }
 // grid position <-> place in the belt
 function g2w(b, gx, gy, out) { const lx = gx - b.cx, ly = gy - b.cy; out[0] = b.x + lx * b.co - ly * b.si; out[1] = b.y + lx * b.si + ly * b.co; }
@@ -217,23 +221,9 @@ function addRock(b) {
 }
 // near: tied up at a berth beside the station (the very first rock). Otherwise a drifter: a small rock that wanders
 // in from just outside the yard on a path that passes the station by.
-// ---- the Moon: a clear place for a rock between d0 and d1 from the pad, south of the horizon and off the stands
-function moonSpot(b, d0, d1) {
-  for (let tries = 0; tries < 40; tries++) {
-    const an = rand(-0.3, Math.PI + 0.3), d = lerp(d0, d1, Math.random()), x = Math.cos(an) * d, y = Math.sin(an) * d;
-    if (y - b.r < MOON_N) continue;
-    if (d < 150 && MOON_BERTHS.some(q => Math.abs(an - q) < 0.4)) continue;
-    if (W.bodies.some(o => Math.hypot(o.x - x, o.y - y) < o.r + b.r + 12) || W.falls.some(f => Math.hypot(f.b.x - x, f.b.y - y) < f.b.r + b.r + 12)) continue;
-    b.x = x; b.y = y; return true;
-  }
-  return false;
-}
-// a meteor on its way down: it is a rock like any other once it has landed
-function fallRock(b) { W.falls.push({ b, t: 1.6 }); EV.push({ t: 'fall', x: b.x, y: b.y, r: b.r }); return b; }
 function spawnRock(near, berth) {
   const b = genRock(clamp(12 + S.lvl * 0.9 + rand(-1, 3), 12, 24), S.lvl);
-  if (near) { const an = berthAng(berth || 0), d = ST_R + 34 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d; b.va = onMoon() ? 0 : rand(0.02, 0.05) * (Math.random() < 0.5 ? -1 : 1); b.moored = true; b.berth = berth || 0; }
-  else if (onMoon()) return moonSpot(b, 95, WORK_R - 25) ? fallRock(b) : null;       // a small meteor comes down in the yard
+  if (near) { const an = berthAng(berth || 0), d = ST_R + 34 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d; b.va = rand(0.02, 0.05) * (Math.random() < 0.5 ? -1 : 1); b.moored = true; b.berth = berth || 0; }
   else {
     const an = rand(0, TAU), d = WORK_R + 80 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d;
     const side = Math.random() < 0.5 ? -1 : 1, off = rand(ST_R + b.r + 25, ST_R + b.r + 110), ax = -Math.sin(an) * off * side, ay = Math.cos(an) * off * side;
@@ -245,14 +235,6 @@ function spawnRock(near, berth) {
 // A rock for the deep belt. The farther out its orbit, the bigger and richer it is, and (from the level husks turn up)
 // the likelier it is to be wrapped in Hard Husk. edge: it starts beyond the rim and settles in to its orbit.
 function spawnDeep(edge) {
-  if (onMoon()) {                              // out on the plain: the farther from the pad, the bigger and richer
-    const t = Math.pow(Math.random(), 0.8), b = genRock(clamp(13 + t * 12 + S.lvl * (0.8 + 2.4 * t) + rand(-2, 4), 12, 40), S.lvl, { rich: 1 + t * 0.7 });
-    const d = lerp(FAR_IN + b.r, MOON_R - 30 - b.r, t);
-    if (!moonSpot(b, d - 30, d + 30)) return null;
-    b.deep = true; b.seen = false;
-    if (edge) return fallRock(b);
-    addRock(b); return b;
-  }
   const lvl = S.lvl, far = FIELD_R - 60, orbit = lerp(DEEP_IN, far, Math.pow(Math.random(), 0.8)), t = (orbit - DEEP_IN) / (far - DEEP_IN);
   const r = clamp(13 + t * 12 + lvl * (0.8 + 2.4 * t) + rand(-2, 4), 12, 58);
   const husked = lvl >= HUSK_LVL && Math.random() < clamp(0.1 + t * 0.55 + (lvl - HUSK_LVL) * 0.05, 0, 0.85);
@@ -329,8 +311,7 @@ function splitBody(b) {
     const nb = newBody(nw, nh, nc); bodyProps(nb);
     g2w(b, cp.i0 + nb.cx, cp.j0 + nb.cy, _p); nb.x = _p[0]; nb.y = _p[1]; nb.a = b.a; nb.co = b.co; nb.si = b.si;
     const rx = nb.x - b.x, ry = nb.y - b.y, d = Math.hypot(rx, ry) || 1;
-    const sp = onMoon() ? 3 : SPLIT_PUSH;      // on the ground the pieces are shoved apart, or they would lie touching
-    nb.vx = b.vx - b.va * ry + rx / d * sp; nb.vy = b.vy + b.va * rx + ry / d * sp; nb.va = b.va + rand(-0.02, 0.02);
+    nb.vx = b.vx - b.va * ry + rx / d * SPLIT_PUSH; nb.vy = b.vy + b.va * rx + ry / d * SPLIT_PUSH; nb.va = b.va + rand(-0.02, 0.02);
     for (const pl of b.plans) nb.plans.push({ x1: pl.x1 - cp.i0, y1: pl.y1 - cp.j0, x2: pl.x2 - cp.i0, y2: pl.y2 - cp.j0 });
     nb.seen = b.seen; nb.popped = b.popped;
     addRock(nb); nb.a = b.a; nb.co = b.co; nb.si = b.si; S.splits++; if (cp.n > S.best.piece) S.best.piece = cp.n;
@@ -412,14 +393,13 @@ function pokeTick(dt) {
     if (!hb) { POKE.hx = ex0; POKE.hy = ey0; POKE.w = Math.min(POKE.w, 0.3); return; }
     POKE.hit = true; POKE.hx = ux * hs; POKE.hy = uy * hs;
     const v = hb.cells[hj * hb.w + hi], need = 1 / cutRate('poke', v); POKE.husk = v === HUSK; if (POKE.w < need) return;
-    const kick = onMoon() ? 9 : 2.6;             // on the ground a chunk needs a good flick to skitter home
-    POKE.w -= need; removeCell(hb, hi, hj, -ux * kick, -uy * kick); S.poked++;
+    POKE.w -= need; removeCell(hb, hi, hj, -ux * 2.6, -uy * 2.6); S.poked++;
   }
 }
 
 // ---------------------------------------------------------------- loose chunks
 function chunkTick(dt) {
-  const moon = onMoon(), cs = W.chunks, mr = magnetR(), mr2 = mr * mr, drag = 1 - (moon ? 0.22 : 0.04) * dt, lim = (fieldR() + 50) * (fieldR() + 50), far2 = (WORK_R + 40) * (WORK_R + 40), bodies = W.bodies;
+  const cs = W.chunks, mr = magnetR(), mr2 = mr * mr, drag = 1 - 0.04 * dt, lim = (FIELD_R + 50) * (FIELD_R + 50), far2 = (WORK_R + 40) * (WORK_R + 40), bodies = W.bodies;
   let dead = 0;
   for (let n = 0; n < cs.length; n++) {
     const ch = cs[n]; if (ch.dead) { dead++; continue; }
@@ -434,7 +414,6 @@ function chunkTick(dt) {
     } else if (d2 > lim) { ch.dead = true; dead++; S.lost++; continue; }
     else if (d2 > far2) { ch.far += dt; if (ch.far > 150) { ch.dead = true; dead++; S.lost++; continue; } }   // nobody comes this far out for one chunk
     const ox = ch.x, oy = ch.y; ch.x += ch.vx * dt; ch.y += ch.vy * dt;
-    if (moon && ch.y < HORIZON + 6 && ch.vy < 0) ch.vy *= -0.5;
     for (let m = 0; m < bodies.length; m++) {
       const b = bodies[m], ex = ch.x - b.x, ey = ch.y - b.y; if (ex * ex + ey * ey > b.r * b.r) continue;
       if (cellAt(b, ch.x, ch.y)) {            // bounced off a rock
@@ -725,24 +704,18 @@ function freeBerth() {
 // push a rock towards its berth: in to the mooring ring on the side it is already on, then round the ring to its own
 // spot, never across the station. pull: how hard. vmax: how fast it may go.
 function steerRock(b, pull, vmax, dt) {
-  const moon = onMoon(), ang = berthAng(b.berth), pr = ST_R + 34 + b.r, ba = Math.atan2(b.y, b.x); let da = ang - ba; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
-  if (moon) {                                  // on the Moon always round the south side: the Dome is behind the pad
-    const fromS = a => { a -= Math.PI / 2; while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
-    da = fromS(ang) - fromS(ba);
-  }
+  const ang = berthAng(b.berth), pr = ST_R + 34 + b.r, ba = Math.atan2(b.y, b.x); let da = ang - ba; while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
   const ta = ba + clamp(da, -0.7, 0.7), px = Math.cos(ta) * pr, py = Math.sin(ta) * pr;
   let wx = (px - b.x) * 0.12, wy = (py - b.y) * 0.12; const wl = Math.hypot(wx, wy); if (wl > vmax) { wx *= vmax / wl; wy *= vmax / wl; }
   const dvx = wx - b.vx, dvy = wy - b.vy, dl = Math.hypot(dvx, dvy), amax = pull / b.mass * dt;
   if (dl > 1e-4) { const f = Math.min(dl, amax) / dl; b.vx += dvx * f; b.vy += dvy * f; }
-  const tv = moon ? 0 : 0.03 * (b.va < 0 ? -1 : 1), lim = pull * b.r / b.inertia * dt; b.va += clamp(tv - b.va, -lim, lim);
+  const tv = 0.03 * (b.va < 0 ? -1 : 1), lim = pull * b.r / b.inertia * dt; b.va += clamp(tv - b.va, -lim, lim);
 }
 function berthDist(b) { const ang = berthAng(b.berth), pr = ST_R + 34 + b.r; return Math.hypot(b.x - Math.cos(ang) * pr, b.y - Math.sin(ang) * pr); }
 // let a moored rock go. It is shoved clear, and if there is still ore in it, it settles back into the deep belt.
 function castOff(b) {
   const d = Math.hypot(b.x, b.y) || 1;
-  b.moored = false; b.berth = -1; b.want = 0; b.rel = 0; b.free = W.t + 120;
-  if (onMoon()) { let ux = b.x / d, uy = Math.max(0.15, b.y / d); const ul = Math.hypot(ux, uy); b.rx = ux / ul; b.ry = uy / ul; b.roll = 6; return; }   // rolled clear of the stand
-  b.vx += b.x / d * 1.6; b.vy += b.y / d * 1.6;
+  b.moored = false; b.berth = -1; b.want = 0; b.rel = 0; b.free = W.t + 120; b.vx += b.x / d * 1.6; b.vy += b.y / d * 1.6;
   if (b.oreN >= 40) { b.deep = true; b.orbit = DEEP_IN + rand(0, 200); }
 }
 // ask for n Tugs on a rock (0 calls them off)
@@ -925,7 +898,7 @@ function addCrew(role) {
 function hire(role) {
   const cost = hireCost(role);
   if (S.lvl < ROLES[role].lvl || S.crew.length >= crewCap() || S.coins < cost) return null;
-  S.coins -= cost; const c = addCrew(role); makePods(); return c;
+  S.coins -= cost; const c = addCrew(role); if (onMoon()) makeFolk(); else makePods(); return c;
 }
 function upCost(id) { const u = UP[id]; return nice(u.cost * Math.pow(u.grow, upLvl(id))); }
 function buyUp(id) {
@@ -954,12 +927,16 @@ function buildShip() {
   S.ship++; tidyPicks();
   EV.push({ t: 'ship', stage: S.ship, name: L.name }); return true;
 }
-// Off to the belt. The crew and their ranks, the tools, the coins and the hold all come along; the rocks and loose
-// chunks on the plain stay behind, and the next level starts with a first rock moored beside the ship.
+// Off to the belt. Everyone who walked the Moon gets a pod for the same job, with the rank they had earned; every
+// tool is refitted for space, level for level; the coins and the hold come along. The next level starts with a first
+// rock moored beside the ship.
 function launch() {
   if (!shipReady()) return false;
+  // a Rover Driver's loads become a Tug's rocks: the rank is kept, and the count starts from what that rank takes
+  for (const c of S.crew) { const m = ROLES[c.role].moon; if (m && m.ranks) { const rk = rankOf(c), t = ROLES[c.role].ranks; c.n = rk ? t[rk - 1] : Math.min(t[0] - 1, Math.floor(c.n * t[0] / m.ranks[0])); c.rk = rk; } }
+  moonClear();
   S.stage = 'belt'; S.lvl = MOON_LVL + 1; S.prog = {}; S.shipOn = false; S.launchAt = Math.max(1, S.playTime); S.bonk = 0; S.spawnT = 12; S.deepT = 20;
-  W.bodies.length = 0; W.chunks.length = 0; W.falls.length = 0; W.pods.length = 0; POKE.on = false; _heapT = 0;
+  W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; POKE.on = false; _heapT = 0;
   tidyPicks(); spawnRock(true, 0); stockDeep(); makePods();
   EV.push({ t: 'arrive', lvl: S.lvl }); return true;
 }
@@ -1057,15 +1034,12 @@ let _stampT = 0;
 // ---------------------------------------------------------------- one tick
 function update(dt) {
   W.t += dt; S.playTime += dt;
+  if (onMoon()) { moonTick(dt); upkeep(dt); return; }
   if (S.bonk > 0) S.bonk -= dt;
   const bodies = W.bodies;
   // a drifter wanders by whenever fewer than two rocks worth having are loose in the yard, and the deep belt is kept stocked
   let loose = 0, deep = 0;
-  const moon = onMoon(), out2 = moon ? WORK_R * WORK_R : (WORK_R + 150) * (WORK_R + 150);
-  for (let n = W.falls.length - 1; n >= 0; n--) {           // meteors landing
-    const f = W.falls[n]; f.t -= dt; if (f.t > 0) continue;
-    W.falls.splice(n, 1); addRock(f.b); EV.push({ t: 'land', x: f.b.x, y: f.b.y, r: f.b.r });
-  }
+  const out2 = (WORK_R + 150) * (WORK_R + 150);
   for (const b of bodies) { if (b.deep) { if (b.oreN >= 40) deep++; } else if (!b.moored && !b.held && b.oreN >= 8 && b.n >= 60 && b.x * b.x + b.y * b.y < out2) loose++; }
   if (loose < 2 && bodies.length < BODY_MAX - 14) { S.spawnT -= dt; if (S.spawnT <= 0) { S.spawnT = spawnEvery(); spawnRock(false); } }
   if (deep < deepWanted() && bodies.length < BODY_MAX - 14) { S.deepT -= dt; if (S.deepT <= 0) { S.deepT = spawnEvery() * 0.6; spawnDeep(true); } }
@@ -1087,12 +1061,6 @@ function update(dt) {
       steerRock(b, 300 + b.mass * 0.4, 2.5, dt);
       if (b.oreN === 0 && !b.plans.length) { b.rel += dt; if (b.rel > 4) castOff(b); } else b.rel = 0;       // spent: make room for the next
     } else if (b.held) { /* the Tugs have it */ }
-    else if (moon) {                             // on the ground a rock lies where it is left, unless it is being rolled clear
-      if (b.roll > 0) { b.roll -= dt; const k = Math.min(1, 2 * dt); b.vx += (b.rx * 14 - b.vx) * k; b.vy += (b.ry * 14 - b.vy) * k; }
-      else { const f = Math.max(0, 1 - 3 * dt); b.vx *= f; b.vy *= f; }
-      b.va *= Math.max(0, 1 - 4 * dt);
-      if (b.vy < 0 && b.y - b.r < HORIZON + 10) b.vy = 0;
-    }
     else if (b.deep) {                           // the deep belt turns slowly, each rock keeping to its own orbit
       const d = Math.sqrt(d2) || 1, ux = b.x / d, uy = b.y / d, rad = clamp((b.orbit - d) * 0.01, -0.6, 0.6), k = 0.04 * dt;
       b.vx += (-uy * 0.3 + ux * rad - b.vx) * k; b.vy += (ux * 0.3 + uy * rad - b.vy) * k;
@@ -1101,7 +1069,7 @@ function update(dt) {
       if (b.oreN >= 40 && b.n >= 150) { b.deep = true; b.orbit = clamp(Math.sqrt(d2) + rand(30, 220), DEEP_IN, FIELD_R - 60); }
       else { b.dead = true; anyDead = true; continue; }
     }
-    const lim = fieldR() + 160 + b.r;
+    const lim = FIELD_R + 160 + b.r;
     if (d2 > lim * lim) { b.dead = true; anyDead = true; }
   }
   for (let n = 0; n < bodies.length; n++) {
@@ -1112,6 +1080,10 @@ function update(dt) {
   if (anyDead) { let k = 0; for (let n = 0; n < bodies.length; n++) { const b = bodies[n]; if (!b.dead) bodies[k++] = b; } bodies.length = k; }
   chunkTick(dt);
   podTick(dt);
+  upkeep(dt);
+}
+// what goes on wherever the outfit is: how fast things are coming in, the Smelter, the stamps, the level
+function upkeep(dt) {
   _rateT += dt;
   if (_rateT >= 10) { for (const m of MATS) if (m) S.rate[m.id] = (S.rate[m.id] || 0) * 0.8 + ((_rate[m.id] || 0) / _rateT) * 0.2; _rate = {}; _rateT = 0; }
   smeltTick(dt);
@@ -1124,13 +1096,14 @@ function update(dt) {
 function newGame(slot, demo, stage) {
   _bid = 1; _rate = {}; _rateT = 0; AWAY = null; _heapT = 0; _smeltWait = 0; _stampT = 0;
   S = { v: 2, slot, stage: demo ? 'belt' : stage || 'moon', ship: 0, shipOn: false, launchAt: 0, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
-    spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now(),
+    spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, whacks: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now(),
     // smelt.on: which ores go in the Smelter (an ore not listed does, Plain Pebbles do not). cur, t: the bar in the furnace.
     smelt: { built: false, on: {}, cur: null, t: 0 }, bars: {}, barsMade: 0,
     // stamps: id -> when it was earned. fame: the biggest rocks moored. best: records some stamps are given for.
     stamps: {}, fame: [], best: { moor: 0, tugs: 0, piece: 0, top: 0 }, huskN: 0, pops: 0, looks: 0, bonkAt: 0 };
-  W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.falls.length = 0; W.t = 0; EV.length = 0; POKE.on = false; POKE.w = 0;
-  addCrew('cutter'); addCrew('hauler');
+  W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.t = 0; EV.length = 0; POKE.on = false; POKE.w = 0;
+  addCrew('cutter'); addCrew('hauler'); moonClear();
+  if (onMoon()) { moonNew(); return; }
   if (demo) {                                  // behind the title: a busier outfit, a few levels in
     S.lvl = 6; S.up.bunk = 3; S.up.magnet = 1; S.spawnT = 4;
     addCrew('cutter'); addCrew('cutter'); addCrew('hauler'); addCrew('tug'); addCrew('tug'); addCrew('scout');
@@ -1149,7 +1122,7 @@ const r2 = v => Math.round(v * 100) / 100;
 function saveGame() {
   if (!S || S.slot < 0) return false;
   S.seenAt = Date.now();
-  const o = { S, bodies: W.bodies.filter(b => !b.dead && b.n > 0).map(b => ({ w: b.w, h: b.h, z: 1, c: b64(rle(b.cells)), x: r2(b.x), y: r2(b.y), a: r2(b.a), vx: b.vx, vy: b.vy, va: b.va, cx: b.cx, cy: b.cy, plans: b.plans.map(q => ({ x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2 })),
+  const o = { S, moon: onMoon() ? moonSave() : undefined, bodies: W.bodies.filter(b => !b.dead && b.n > 0).map(b => ({ w: b.w, h: b.h, z: 1, c: b64(rle(b.cells)), x: r2(b.x), y: r2(b.y), a: r2(b.a), vx: b.vx, vy: b.vy, va: b.va, cx: b.cx, cy: b.cy, plans: b.plans.map(q => ({ x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2 })),
       nm: b.name, deep: b.deep ? 1 : 0, orbit: r2(b.orbit), seen: b.seen ? 1 : 0, want: b.want, moored: b.moored ? 1 : 0, berth: b.berth, popped: b.popped, pop: b.pop ? 1 : 0 })),
     chunks: W.chunks.filter(c => !c.dead).slice(-500).map(c => [r2(c.x), r2(c.y), r2(c.vx), r2(c.vy), c.k]) };
   try { localStorage.setItem(SAVE_KEY(S.slot), JSON.stringify(o)); return true; } catch (e) { return false; }
@@ -1164,8 +1137,9 @@ function loadGame(slot) {
   if (!o.S.stage) S.stamps.liftoff = S.stamps.liftoff || S.playTime || 1;                    // and has its Liftoff stamp, without a fuss
   S.best = Object.assign({ moor: 0, tugs: 0, piece: 0, top: 0 }, S.best);
   for (const c of S.crew) c.rk = rankOf(c);    // ranks are worked out afresh, so a save from before there were ranks has them
-  W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.falls.length = 0;
-  for (const s of o.bodies || []) {
+  W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; moonClear();
+  if (onMoon()) moonLoad(o.moon);
+  else for (const s of o.bodies || []) {
     const b = newBody(s.w, s.h, s.z ? unrle(unb64(s.c), s.w * s.h) : unb64(s.c)); if (b.cells.length !== s.w * s.h) continue;
     b.cx = s.cx; b.cy = s.cy; b.x = s.x; b.y = s.y; b.a = s.a; b.vx = s.vx; b.vy = s.vy; b.va = s.va; b.co = Math.cos(b.a); b.si = Math.sin(b.a); b.plans = s.plans || [];
     bodyProps(b); if (b.n < FRAG_MIN) continue;
@@ -1173,9 +1147,11 @@ function loadGame(slot) {
     b.deep = !!s.deep; b.orbit = s.orbit || 0; b.seen = s.seen === undefined ? true : !!s.seen; b.want = s.want || 0; b.popped = s.popped || 0; b.pop = !!s.pop;
     if (s.berth >= 0 && s.berth < berths() && !W.bodies.some(q => q !== b && q.berth === s.berth)) { b.berth = s.berth; b.moored = !!s.moored; }
   }
-  if (old) stockDeep();                        // a save from before the belt grew: fill the deep belt in
-  for (const c of o.chunks || []) if (MATS[c[4]]) spawnChunk(c[0], c[1], c[2], c[3], c[4]);
-  makePods();
+  if (!onMoon()) {
+    if (old) stockDeep();                      // a save from before the belt grew: fill the deep belt in
+    for (const c of o.chunks || []) if (MATS[c[4]]) spawnChunk(c[0], c[1], c[2], c[3], c[4]);
+    makePods();
+  }
   if (unstamped) { if (S.bonks) S.bonkAt = S.playTime; checkStamps(true); }
   const gone = (Date.now() - (S.seenAt || Date.now())) / 1000;
   AWAY = gone > 90 ? { sec: gone, got: awayGains(gone) } : null;

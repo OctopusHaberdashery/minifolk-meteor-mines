@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 global.window = global; const store = global.store = {};
 global.localStorage = { getItem: k => store[k] || null, setItem(k, v) { store[k] = v; }, removeItem(k) { delete store[k]; } };
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
-vm.runInThisContext(['js/data.js', 'js/sim.js'].map(js).join('\n;\n') + `
+vm.runInThisContext(['js/data.js', 'js/sim.js', 'js/moon.js'].map(js).join('\n;\n') + `
 for (let run = 0; run < 8; run++) {
   newGame(1, false, 'belt'); S.lvl = 3; addCrew('cutter'); makePods(); S.spawnT = 1e9;
   const b = W.bodies[0], n0 = b.n, an = run * 0.7;

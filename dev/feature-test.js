@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 global.window = global; const store = global.store = {};
 global.localStorage = { getItem: k => store[k] || null, setItem(k, v) { store[k] = v; }, removeItem(k) { delete store[k]; } };
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
-vm.runInThisContext(['js/data.js', 'js/sim.js'].map(js).join('\n;\n') + `
+vm.runInThisContext(['js/data.js', 'js/sim.js', 'js/moon.js'].map(js).join('\n;\n') + `
 function fresh(lvl, crew) { newGame(1, false, 'belt'); S.lvl = lvl; S.crew.length = 0; for (const r of crew) addCrew(r); W.bodies.length = 0; W.chunks.length = 0; makePods(); S.spawnT = 1e9; S.deepT = 1e9; }
 function run(sec, until) { let t = 0; while (t < sec && !(until && until())) { update(STEP); EV.length = 0; t += STEP; } return t; }
 let fails = 0; const check = (name, ok, note) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (note ? '  ' + note : '')); if (!ok) fails++; };

@@ -4,14 +4,25 @@
 
 **Play it:** https://octopushaberdashery.github.io/minifolk-meteor-mines/
 
-A pixel-art mining game set in the Minifolk universe, on the Moon and then out in the belt beyond it. Every rock is
-a grid of cells with real weight and spin. Lasers cut cells loose, the loose chunks really drift, and a rock cut
-right through comes apart into pieces that keep the motion they had.
+A pixel-art mining game set in the Minifolk universe, in two legs that play quite differently: first on foot on the
+Moon, then by pod out in the belt beyond it.
 
-A new outfit starts on the Moon, on the plain outside Dragonmelon Dome. It is the same work on the ground: rocks lie
-where they fell, a meteor brings a fresh one now and then, and Tugs drag the big ones in from across the plain to the
-stands by the pad. Three levels in, the crew build a ship on the pad from what is in the hold, in four stages. Launch
-it and the whole outfit, crew and ranks and tools and coins and hold, moves out to the belt at level 4.
+**On the Moon** a new outfit sets up at the foot of Dragonmelon Dome, and everything is walked to. Minifolk in space
+suits, a bubble helmet over each produce head, come out of the airlock and bounce off across the dust to the boulders
+that lie about the plain. Diggers break them up with picks, Carriers sack up the nuggets and walk them back to the
+Depot, Rover Drivers fetch them by the trailer-load from the far diggings, and Prospectors sweep the far plain with a
+bleeper and dig up buried lodes. Everyone works on a tank of air and walks home through the airlock for another. You
+are Foreman Fig, in the yellow helmet: tap a boulder and Fig walks over and sets about it with the hammer, and the
+flag on it tells the crew to take that one first. Meteors keep the plain stocked. Three levels in, the crew build a
+ship on the pad from what is in the hold, in four stages.
+
+**Launch it** and the whole outfit moves out to the belt at level 4. Everyone gets a pod for the job they did on foot
+(a Digger becomes a Cutter, a Carrier a Hauler, a Rover Driver a Tug, a Prospector a Scout) and keeps their rank,
+every tool is refitted for space level for level, and the coins and the hold come along.
+
+**In the belt** nothing stands still. Every rock is a grid of cells with real weight and spin. Lasers cut cells
+loose, the loose chunks really drift, and a rock cut right through comes apart into pieces that keep the motion they
+had.
 
 The best rocks turn slowly in the deep belt. Tap one and send Tugs for it: one Tug can only crawl with a big rock,
 several together bring it home far sooner. Scouts show what is inside, Borers drill off the Hard Husk that later
@@ -40,9 +51,12 @@ Add `?dev=8` to the address to run the game eight times faster.
 | File | What is in it |
 | --- | --- |
 | `web/js/data.js` | The numbers: ores, level goals, the Moon and the ship, crew and their ranks, Workshop prices, the Smelter, the stamps, the Belt Beacon |
-| `web/js/sim.js` | The Moon and the belt: rocks, meteors, splitting, bumps, chunks, pods, money, the ship and its launch, the Smelter, stamps, saving. Touches nothing on the page, so it runs headless |
+| `web/js/sim.js` | The belt: rocks, splitting, bumps, chunks, pods. And what both legs share: money, levels, the ship and its launch, the Smelter, stamps, saving. Touches nothing on the page, so it runs headless |
+| `web/js/moon.js` | The Moon, on foot: boulders, nuggets, meteors, the walking crew and their air, rovers, lodes, Foreman Fig. Headless too |
 | `web/js/art.js` | Rocks, pods, the station, the pad and the ship on it, the Dome, the Moon's ground, icons and the sky, drawn pixel by pixel |
-| `web/js/render.js` | Camera and the low-resolution picture, liftoff included |
+| `web/js/moonart.js` | Minifolk in suits and their walk, boulders, the rover, the Depot and the Rover Garage |
+| `web/js/render.js` | Camera and the low-resolution picture of the belt |
+| `web/js/moonview.js` | The picture of the Moon, drawn back to front, liftoff included |
 | `web/js/audio.js` | Sound, made on the spot |
 | `web/js/ui.js` | Title, top bar, panels, pointing at rocks |
 | `web/js/main.js` | Boot and the main loop |
@@ -50,7 +64,7 @@ Add `?dev=8` to the address to run the game eight times faster.
 ## Testing
 
     node dev/run-bot.js 14     # the autoplayer plays up to 14 game hours, from the Moon on, and reports when each level fell
-    node dev/moon-test.js      # the Moon: still rocks, meteors, the stands, the ship, the launch, saves from before it
+    node dev/moon-test.js      # the Moon: walking, digging, carrying, air, Fig, rovers, lodes, meteors, the ship, the launch, older saves
     node dev/cut-test.js       # cut lines split rocks; a save loads back the same
     node dev/feature-test.js   # towing speeds, Hard Husk, Pops, saves old and new
     node dev/haul-test.js      # how fast four Haulers clear a strewn yard, and whether any get stuck

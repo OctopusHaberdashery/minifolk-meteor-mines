@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 global.window = global; global.localStorage = { getItem: () => null, setItem() { }, removeItem() { } };
 const web = path.join(__dirname, '..', 'web'), simPath = process.argv[2] || path.join(web, 'js', 'sim.js');
-vm.runInThisContext(fs.readFileSync(path.join(web, 'js', 'data.js'), 'utf8') + '\n;\n' + fs.readFileSync(simPath, 'utf8') + `
+vm.runInThisContext(fs.readFileSync(path.join(web, 'js', 'data.js'), 'utf8') + '\n;\n' + fs.readFileSync(simPath, 'utf8') + '\n;\n' + fs.readFileSync(path.join(web, 'js', 'moon.js'), 'utf8') + `
 let seed = 12345; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 function yard(nHaul) {
   newGame(1, false, 'belt'); S.lvl = 8; S.crew.length = 0; for (let i = 0; i < nHaul; i++) addCrew('hauler'); S.up.basket = 4; S.up.scoop = 2; S.up.thrust = 2; S.up.bunk = 3;

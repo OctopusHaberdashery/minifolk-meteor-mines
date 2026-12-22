@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 global.window = global; global.localStorage = { getItem: () => null, setItem() { }, removeItem() { } };
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
 const H = +process.argv[2] || 5;
-vm.runInThisContext(['js/data.js', 'js/sim.js', 'dev/bot.js'].map(js).join('\n;\n') + `
+vm.runInThisContext(['js/data.js', 'js/sim.js', 'js/moon.js', 'dev/bot.js'].map(js).join('\n;\n') + `
 newGame(1, false, 'belt'); botRun(${H}, 1 / 30);
 const acc = { n: 0, moored: 0, mooredOre: 0, towing: 0, asked: 0, husk: 0, deepSeen: 0, deepOre: 0 }, st = {};
 let think = 0; const g0 = Object.assign({}, S.got), t0 = S.playTime;

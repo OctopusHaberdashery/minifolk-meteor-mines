@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 global.window = global; const store = global.store = {};
 global.localStorage = { getItem: k => store[k] || null, setItem(k, v) { store[k] = v; }, removeItem(k) { delete store[k]; } };
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
-vm.runInThisContext(['js/data.js', 'js/sim.js'].map(js).join('\n;\n') + `
+vm.runInThisContext(['js/data.js', 'js/sim.js', 'js/moon.js'].map(js).join('\n;\n') + `
 function fresh(lvl, crew) { newGame(1, false, 'belt'); S.lvl = lvl; S.crew.length = 0; for (const r of crew) addCrew(r); W.bodies.length = 0; W.chunks.length = 0; makePods(); S.spawnT = 1e9; S.deepT = 1e9; }
 function run(sec, until) { let t = 0; const ev = []; while (t < sec && !(until && until())) { update(STEP); for (const e of EV) if (e.t === 'rank' || e.t === 'stamp' || e.t === 'bar') ev.push(e); EV.length = 0; t += STEP; } run.ev = ev; return t; }
 function moorRock(r, lvl, o) { const b = genRock(r, lvl, o); b.x = 0; b.y = -(ST_R + 34 + b.r); b.moored = true; b.berth = 0; addRock(b); return b; }

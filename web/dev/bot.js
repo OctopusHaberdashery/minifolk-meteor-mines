@@ -3,6 +3,9 @@
 'use strict';
 
 function botThink() {
+  if (onMoon()) {                              // on foot: keep Foreman Fig at a boulder near the Depot
+    if (!rockById(M.fig.rock)) { let pk = null, pd = 1e9; for (const b of M.rocks) { const d = Math.hypot(b.x - HATCH.x, b.y - HATCH.y); if (!b.dead && d < pd) { pd = d; pk = b; } } if (pk) figGo(pk.x, pk.y - pk.r * 0.35); }
+  }
   // point the Poker at ore in the nearest rock
   let best = null, bd = 1e9;
   for (const b of W.bodies) { const d = Math.hypot(b.x, b.y); if (d < 200 && b.n > 0 && d - (b.oreN ? 60 : 0) < bd) { bd = d - (b.oreN ? 60 : 0); best = b; } }
@@ -12,7 +15,7 @@ function botThink() {
     if (ol.length) { const idx = ol[(Math.random() * ol.length) | 0]; g2w(best, idx % best.w + 0.5, ((idx / best.w) | 0) + 0.5, _p); POKE.x = _p[0]; POKE.y = _p[1]; }
   } else POKE.on = false;
   // pick out rocks in the deep belt for the Tugs: the most ore for the trip, with enough Tugs to keep it moving
-  const nt = roleCount('tug');
+  const nt = onMoon() ? 0 : roleCount('tug');
   if (nt) {
     let asked = 0, mooredN = 0; for (const b of W.bodies) { if (b.want > 0) asked++; if (b.moored) mooredN++; }
     while (asked + mooredN < berths() && asked < nt) {
@@ -36,7 +39,7 @@ function botThink() {
     let pickF = null, pc = 1e18;
     if (S.crew.length < crewCap()) {
       const nc = roleCount('cutter'), nh = roleCount('hauler'), ntg = roleCount('tug'), ns = roleCount('scout'), nb = roleCount('borer'), np = roleCount('popper');
-      const want = S.lvl >= 2 && ntg < Math.max(1, Math.min(7, nc - 1)) ? 'tug' : S.lvl >= ROLES.scout.lvl && ns < (S.lvl >= 7 ? 2 : 1) ? 'scout'
+      const want = onMoon() ? (S.lvl >= 2 && nc >= 2 && ntg < (nc >= 5 ? 2 : 1) ? 'tug' : S.lvl >= 3 && ns < 1 ? 'scout' : nh < nc + (ntg ? 0 : 1) ? 'hauler' : 'cutter') : S.lvl >= 2 && ntg < Math.max(1, Math.min(7, nc - 1)) ? 'tug' : S.lvl >= ROLES.scout.lvl && ns < (S.lvl >= 7 ? 2 : 1) ? 'scout'
         : S.lvl >= ROLES.borer.lvl && nb < Math.min(3, Math.floor(nc / 3)) ? 'borer' : S.lvl >= ROLES.popper.lvl && np < 1 ? 'popper' : nh < nc ? 'hauler' : 'cutter';
       const c = hireCost(want); if (c < pc) { pc = c; pickF = () => hire(want); }
     }

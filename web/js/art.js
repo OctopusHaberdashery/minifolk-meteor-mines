@@ -38,11 +38,6 @@ function paintBody(b) {
     d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = 255;
   }
   b.g.putImageData(b.im, 0, 0); b.pix = false;
-  if (onMoon()) {                              // on the ground a rock throws a shadow: the same shape, all dark
-    if (!b.sh) { b.sh = newCanvas(w, h); b.shg = b.sh.getContext('2d'); b.shim = b.shg.createImageData(w, h); }
-    const sd = b.shim.data; for (let idx = 0, n = w * h; idx < n; idx++) { const o = idx * 4; sd[o] = 16; sd[o + 1] = 12; sd[o + 2] = 30; sd[o + 3] = c[idx] ? 255 : 0; }
-    b.shg.putImageData(b.shim, 0, 0);
-  }
 }
 
 // ---------------------------------------------------------------- pods
@@ -117,7 +112,7 @@ function hullPaint(g, ax, ay, painted) {
 }
 
 // ---------------------------------------------------------------- the yard on the Moon
-// A round landing pad with a hopper, a gantry and the Poker's mast. The ship is built on it a stage at a time:
+// A round landing pad with a gantry beside it. The ship is built on it a stage at a time:
 // 1 the Frame (ribs), 2 the Hull (bare plates), 3 the Cabin (paint, windows, aerial), 4 the Engines. Finished, it is the
 // station of the belt, sitting on its legs. hull: false leaves the ship off, for when it has just left.
 const _yard = {};
@@ -135,10 +130,6 @@ function yardSprite(stage, hull) {
   box(21, -R0 - 12, 5, R0 + 22, INK); box(22, -R0 - 11, 3, R0 + 20, '#8a8478');
   for (let y = -R0 - 10; y < 9; y += 4) { box(22, y, 3, 1, '#5c5648'); px(g, ax + 23, ay + y + 2, '#c8c0ac'); }
   box(10, -R0 - 13, 16, 3, INK); box(11, -R0 - 12, 14, 1, '#b0a898'); box(11, -R0 - 10, 1, 4, INK); px(g, ax + 11, ay - R0 - 6, '#f2c23a');
-  // the Poker's mast
-  box(-9, -R0 - 6, 1, 7, INK); box(-10, -R0 - 7, 3, 2, INK);
-  // hopper mouth
-  box(-7, R0 - 3, 14, 7, INK); box(-6, R0 - 2, 12, 5, '#f2c23a'); box(-4, R0 - 1, 8, 4, '#2a1d16'); box(-6, R0 - 2, 12, 1, '#ffe48a');
   if (!hull || stage < 1) return _yard[key] = { c, ax, ay };
   // landing legs, splayed out from under the hull
   for (const sx of [-1, 1]) { box(sx * 15 - 2, 11, 5, 5, INK); box(sx * 15 - 1, 12, 3, 3, '#8a8478'); box(sx * 15 - 1, 12, 3, 1, '#c8c0ac'); box(sx * 18 - 2, 15, 5, 3, INK); box(sx * 18 - 1, 16, 3, 1, '#b0a898'); }
@@ -180,7 +171,7 @@ function groundTile() {
       mark[idx] = q > 0.9 ? (s > 0.25 ? 3 : s < -0.25 ? -2 : mark[idx]) : (s < -0.55 ? -3 : s > 0.75 ? 1 : -1);
     }
   }
-  const PALG = [[52, 48, 72], [62, 58, 84], [72, 67, 96], [83, 78, 108], [100, 95, 126], [124, 118, 150]];      // deep shade .. bright lip
+  const PALG = [[74, 69, 100], [98, 93, 124], [114, 109, 141], [129, 124, 156], [154, 149, 180], [190, 185, 212]];      // deep shade .. bright lip
   for (let i = 0; i < N * N; i++) {
     const t = tone[i]; let k = t < 0.4 ? 1 : t < 0.62 ? 2 : 3;
     const m = mark[i]; if (m === 3) k = 5; else if (m === 1) k = 4; else if (m === -1) k = Math.max(1, k - 1); else if (m === -2) k = 1; else if (m === -3) k = 0;
@@ -265,6 +256,14 @@ function domeSprite() {
 const _MAPCOL = { '#': INK, w: '#ffffff', p: '#fbf3df', y: '#f2c23a', Y: '#ffe48a', r: '#d8463a', R: '#f08070', b: '#4f7fb8', B: '#9ac4f0', g: '#5aa335', G: '#9ad870', o: '#e8843a',
   s: '#aab4c0', S: '#dfe6ee', d: '#6a7482', n: '#8a5a32', N: '#b07a42', k: '#2a1d16' };
 const ICON_MAPS = {
+  // the same tools as they are on the Moon, where everything is done by hand
+  m_poker: ['............', '...######...', '..#sSSSSs#..', '..#ssssss#..', '..#dsssdd#..', '...##nN##...', '....#nN#....', '....#nN#....', '....#nN#....', '....#nN#....', '....#nN#....', '.....##.....'],
+  m_lens: ['............', '..#######...', '.#SSssssd#..', '#Ss##nN##d#.', '#s#.#nN#.#d#', '.#..#nN#..#.', '....#nN#....', '....#nN#....', '....#nN#....', '....#nN#....', '....#nN#....', '.....##.....'],
+  m_basket: ['............', '....#..#....', '...#N##N#...', '....#nn#....', '...#NNNN#...', '..#NNNNnn#..', '.#NNNNNnnn#.', '.#NNNNnnnn#.', '.#NNNnnnnn#.', '.#NNnnnnnn#.', '..#nnnnnn#..', '...######...'],
+  m_thrust: ['............', '...#####....', '...#ppp#....', '...#ppp#....', '...#ppp#....', '...#rrr#....', '...#ppp###..', '...#pppppp#.', '..#ppppppp#.', '..#ddddddd#.', '..#########.', '............'],
+  m_scoop: ['.........##.', '........#N#.', '.......#N#..', '......#N#...', '.....#N#....', '....#N#.....', '...#N#......', '.#####......', '#sssss#.....', '#s#s#s#.....', '#.#.#.#.....', '............'],
+  m_winch: ['............', '...#.##.#...', '..#N#yy#o#..', '.#NnNyyoo#..', '############', '#SSSSSSSSSS#', '#ssssssssss#', '#dddddddddd#', '############', '.#k#....#k#.', '#kSk#..#kSk#', '.###....###.'],
+  m_magnet: ['....####....', '...#dssd#...', '....#ss#....', '...######...', '..#SSsssd#..', '..#SBBBsd#..', '..#SBwBsd#..', '..#SBBBsd#..', '..#Sssssd#..', '..#Sssssd#..', '..#Sssssd#..', '...######...'],
   star: ['.....##.....', '.....##.....', '....#YY#....', '....#YY#....', '#####YY#####', '#YYYYYYyyyy#', '.#YYYYyyyy#.', '..#YYyyyy#..', '..#Yyyyyy#..', '.#Yyy##yyy#.', '.#yy#..#yy#.', '.###....###.'],
   shop: ['........##..', '.......#s#..', '......#s#..#', '......#ss##s', '.....#Sssss#', '....#Sss###.', '...#Sss#....', '..#Sss#.....', '.#nNs#......', '#nN##.......', '#N#.........', '.#..........'],
   magnet: ['.####..####.', '#www#..#www#', '#www#..#www#', '#rRr#..#rRr#', '#rRr#..#rRr#', '#rRr####rRr#', '#rRrrrrrrRr#', '#rRRRRRRRRr#', '.#rrrrrrrr#.', '..########..', '............', '............'],
@@ -312,6 +311,7 @@ function iconCanvas(k) {
     bar(4, 9); bar(1, 4);
   }
   else if (k === 'coin') { disc(g, 8, 8, 7, INK); disc(g, 8, 8, 6, (dx, dy) => dx + dy < -4 ? '#fff29a' : dx + dy > 4 ? '#c08a1a' : '#f2c23a'); disc(g, 8, 8, 3.2, '#ffe48a'); disc(g, 8.3, 8.3, 2.2, '#f2c23a'); }
+  else if (k.slice(0, 5) === 'suit_') { const s = suitSprite(k.slice(5), k === 'suit_fig' ? 'fig' : 'apple', 'stand', 0, 0); g.drawImage(s.c, -1, -3); }      // the job as it is done on the Moon, on foot
   else if (ROLES[k]) { const s = podSprite(k, 'apple'); g.drawImage(s.c, 0, 1); }
   return c;
 }

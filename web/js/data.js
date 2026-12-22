@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — the numbers: ores, levels, crew, upgrades, and the Belt Beacon.
 'use strict';
 
-const VERSION = '0.5';
+const VERSION = '0.6';
 const SAVE_KEY = s => 'minifolk_meteor_mines_save_' + s;
 const SETTINGS_KEY = 'minifolk_meteor_mines_settings';
 const SLOTS = [1, 2, 3];
@@ -13,11 +13,12 @@ const WORK_R = 215;                // the yard: Cutters and Haulers stay within 
 const POKE_R = 250;                // how far the station's own laser reaches
 const DEEP_IN = WORK_R + 110;      // the deep belt, where the big rocks turn, starts here
 const ST_R = 17;                   // the station's hull
-// An outfit starts on the Moon, on a plain at the foot of Dragonmelon Dome, and builds the ship that takes it to the belt.
-const MOON_R = 560;                // the plain
-const FAR_IN = WORK_R + 40;        // the far rocks on the plain lie from here out
+// An outfit starts on the Moon, on foot, on a plain at the foot of Dragonmelon Dome, and builds the ship that takes it
+// to the belt. Everything out there is walked to: the pad is the middle of the plain, with the Dome's airlock north of it.
+const MOON_R = 400;                // the plain
+const NEAR_IN = 50, NEAR_OUT = 140;   // boulders a short walk from the airlock lie between these
+const FAR_IN = 190;                // and the big ones, and the buried lodes, from here out
 const HORIZON = -74;               // the plain ends at a horizon this far north of the pad, with the Dome on it
-const MOON_N = -48;                // and no rock lies farther north than this
 const MOON_LVL = 3;                // the levels done on the Moon; after them the crew build the ship
 const GOAL_BASE = 60, GOAL_GROW = 1.65;
 
@@ -92,10 +93,10 @@ const FETCH_LVL = 2;               // the level that opens fetching rocks from t
 // after the Moon's levels: the ship, built in stages on the pad out of what is in the hold. Finished, it is the
 // station the outfit works from in the belt.
 const SHIP = [
-  { name: 'the Frame', need: { pebble: 200, copper: 150 }, coins: 300 },
-  { name: 'the Hull', need: { copper: 350, tin: 200 }, coins: 900 },
-  { name: 'the Cabin', need: { pebble: 400, tin: 350 }, coins: 1800 },
-  { name: 'the Engines', need: { copper: 500, tin: 500 }, coins: 3000 },
+  { name: 'the Frame', need: { pebble: 150, copper: 120 }, coins: 200 },
+  { name: 'the Hull', need: { copper: 250, tin: 120 }, coins: 400 },
+  { name: 'the Cabin', need: { pebble: 300, tin: 220 }, coins: 800 },
+  { name: 'the Engines', need: { copper: 350, tin: 320 }, coins: 1400 },
 ];
 // after the last level: the Belt Beacon, built in stages out of what is in the hold
 const LIGHT = [
@@ -108,19 +109,26 @@ const LIGHT = [
 // ---------------------------------------------------------------- crew
 const ROLES = {
   cutter: { name: 'Cutter', plural: 'Cutters', desc: 'Flies out to a rock and lasers it into chunks.', did: 'cells cut', lvl: 1, cost: 25, grow: 1.8, col: '#d8463a',
-    ranks: [1000, 12000, 50000], step: 10, perk: 'Cuts {n}% faster' },
+    ranks: [1000, 12000, 50000], step: 10, perk: 'Cuts {n}% faster',
+    moon: { name: 'Digger', plural: 'Diggers', desc: 'Walks out to a boulder and swings a pick at it until the nuggets fly.', did: 'nuggets dug', perk: 'Digs {n}% faster' } },
   hauler: { name: 'Hauler', plural: 'Haulers', desc: 'Scoops up loose chunks and carries them home.', did: 'chunks hauled', lvl: 1, cost: 20, grow: 1.75, col: '#4f7fb8',
-    ranks: [1000, 12000, 50000], step: 2, perk: 'Carries {n} more chunks a trip' },
+    ranks: [1000, 12000, 50000], step: 2, perk: 'Carries {n} more chunks a trip',
+    moon: { name: 'Carrier', plural: 'Carriers', desc: 'Rakes loose nuggets into a sack and carries them back to the Depot.', did: 'nuggets carried', perk: 'Carries {n} more nuggets a trip' } },
   tug: { name: 'Tug', plural: 'Tugs', desc: 'Hitches to a rock and hauls it home to a mooring. Big rocks want several.', did: 'rocks hitched', lvl: 2, cost: 60, grow: 2.1, col: '#5aa335',
-    ranks: [5, 30, 70], step: 15, perk: 'Pulls {n}% harder' },
+    ranks: [5, 30, 70], step: 15, perk: 'Pulls {n}% harder',
+    moon: { name: 'Rover Driver', plural: 'Rover Drivers', desc: 'Drives a rover and trailer out to the far diggings and brings the nuggets home by the load.', did: 'loads brought home', perk: 'Drives {n}% faster', ranks: [20, 120, 300] } },
   scout: { name: 'Scout', plural: 'Scouts', desc: 'Roams far out and dusts off rocks to show what is inside.', did: 'rocks looked over', lvl: 3, cost: 150, grow: 2.6, col: '#e0b62e',
-    ranks: [10, 45, 90], step: 20, perk: 'Looks a rock over {n}% quicker' },
+    ranks: [10, 45, 90], step: 20, perk: 'Looks a rock over {n}% quicker',
+    moon: { name: 'Prospector', plural: 'Prospectors', desc: 'Walks the far plain with a bleeper and digs up buried lodes, rich in the best ore going.', did: 'lodes found', perk: 'Finds a lode {n}% quicker' } },
   borer: { name: 'Borer', plural: 'Borers', desc: 'Grinds Hard Husk off a rock with a drill that lasers cannot match.', did: 'husk bored', lvl: 6, cost: 2500, grow: 2.2, col: '#8a5ac8',
     ranks: [800, 10000, 40000], step: 10, perk: 'Bores {n}% faster' },
   popper: { name: 'Popper', plural: 'Poppers', desc: 'Sets a Pop Pip that cracks a rock into pieces. Stand well back.', did: 'rocks popped', lvl: 8, cost: 12000, grow: 2.6, col: '#e8843a',
     ranks: [4, 15, 40], step: 10, perk: 'Ready again {n}% sooner' },
 };
 const ROLE_ORDER = ['cutter', 'hauler', 'tug', 'scout', 'borer', 'popper'];
+// On the Moon the same jobs are done on foot and go by other names (see roleOf in sim.js). At launch a Digger takes a
+// Cutter's pod, a Carrier a Hauler's, a Rover Driver a Tug's and a Prospector a Scout's.
+const ROLES_MOON = {}; for (const r in ROLES) ROLES_MOON[r] = Object.assign({}, ROLES[r], ROLES[r].moon);
 // A Minifolk gets better at the job by doing it. The count the Crew panel shows (cells cut, chunks hauled...) is what
 // earns a rank: `ranks` on the role gives the counts for the three ranks after Greenhorn, and each rank adds `step`
 // to that one Minifolk's own knack (a percentage, or for Haulers a number of chunks).
@@ -143,15 +151,15 @@ const NAMES = ['Bramble', 'Clover', 'Dottie', 'Fennel', 'Juniper', 'Maple', 'Net
 
 // ---------------------------------------------------------------- workshop
 const UPG = [
-  { id: 'poker', name: 'Pokier Poker', desc: 'Your own laser cuts 20% faster.', cost: 30, grow: 2.1, max: 10, lvl: 1 },
-  { id: 'lens', name: 'Lovely Lenses', desc: 'Cutters cut 18% faster.', cost: 45, grow: 2.3, max: 12, lvl: 1 },
-  { id: 'basket', name: 'Bigger Baskets', desc: 'Haulers carry 3 more chunks a trip.', cost: 35, grow: 2.2, max: 12, lvl: 1 },
+  { id: 'poker', name: 'Pokier Poker', desc: 'Your own laser cuts 20% faster.', cost: 30, grow: 2.1, max: 10, lvl: 1, moon: { name: 'Heftier Hammer', desc: 'Foreman Fig\'s hammer hits 20% harder.' } },
+  { id: 'lens', name: 'Lovely Lenses', desc: 'Cutters cut 18% faster.', cost: 45, grow: 2.3, max: 12, lvl: 1, moon: { name: 'Pointier Picks', desc: 'Diggers dig 18% faster.' } },
+  { id: 'basket', name: 'Bigger Baskets', desc: 'Haulers carry 3 more chunks a trip.', cost: 35, grow: 2.2, max: 12, lvl: 1, moon: { name: 'Stouter Sacks', desc: 'Carriers carry 3 more nuggets a trip.' } },
   { id: 'bunk', name: 'Bunk Beds', desc: 'Room for 2 more Minifolk.', cost: 90, grow: 2.5, max: 12, lvl: 1 },
-  { id: 'thrust', name: 'Peppy Thrusters', desc: 'Every pod flies 10% faster.', cost: 70, grow: 2.3, max: 10, lvl: 2 },
-  { id: 'scoop', name: 'Wider Whiskers', desc: 'Haulers gather chunks from farther off.', cost: 60, grow: 2.4, max: 8, lvl: 2 },
-  { id: 'winch', name: 'Wilful Winches', desc: 'Tugs pull 30% harder, so a rock comes home sooner.', cost: 90, grow: 2.4, max: 8, lvl: 2 },
+  { id: 'thrust', name: 'Peppy Thrusters', desc: 'Every pod flies 10% faster.', cost: 70, grow: 2.3, max: 10, lvl: 2, moon: { name: 'Bouncier Boots', desc: 'Everyone walks 10% faster, and the rovers roll faster too.' } },
+  { id: 'scoop', name: 'Wider Whiskers', desc: 'Haulers gather chunks from farther off.', cost: 60, grow: 2.4, max: 8, lvl: 2, moon: { name: 'Longer Rakes', desc: 'Carriers rake nuggets in from farther off.' } },
+  { id: 'winch', name: 'Wilful Winches', desc: 'Tugs pull 30% harder, so a rock comes home sooner.', cost: 90, grow: 2.4, max: 8, lvl: 2, moon: { name: 'Taller Trailers', desc: 'A rover brings home 30% more in a load.' } },
   { id: 'mast', name: 'More Moorings', desc: 'One more mooring for a rock beside the station.', cost: 400, grow: 6, max: 3, lvl: 2, belt: true },
-  { id: 'magnet', name: 'Hopper Hum', desc: 'The station draws chunks in from farther off.', cost: 80, grow: 2.5, max: 8, lvl: 3 },
+  { id: 'magnet', name: 'Hopper Hum', desc: 'The station draws chunks in from farther off.', cost: 80, grow: 2.5, max: 8, lvl: 3, moon: { name: 'Bigger Air Tanks', desc: 'Everyone stays out 20% longer on a tank of air.' } },
   { id: 'radio', name: 'Rock Radio', desc: 'Drifters come by 10% sooner, and idle Tugs go farther out for a rock by themselves.', cost: 150, grow: 2.6, max: 8, lvl: 4 },
   { id: 'pierce', name: 'Piercing Prisms', desc: 'Every laser gets through Hard Husk 45% faster.', cost: 3000, grow: 2.5, max: 8, lvl: 6 },
   { id: 'drill', name: 'Dandy Drills', desc: 'Borers bore 25% faster.', cost: 5000, grow: 2.4, max: 8, lvl: 6 },
