@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — the numbers: ores, levels, crew, upgrades, and the Belt Beacon.
 'use strict';
 
-const VERSION = '0.3';
+const VERSION = '0.4';
 const SAVE_KEY = s => 'minifolk_meteor_mines_save_' + s;
 const SETTINGS_KEY = 'minifolk_meteor_mines_settings';
 const SLOTS = [1, 2, 3];
@@ -45,18 +45,19 @@ function nice(n) {
 // ---------------------------------------------------------------- what rocks are made of
 // A rock is a grid of cells; the number in a cell is an index into this list (0 is empty space).
 // hard: laser-seconds to cut one cell.  val: coins for one chunk.  lvl: the level it starts turning up in rocks.
+// bar: what the Smelter presses it into.
 // New materials are only ever added at the end: saves store these numbers.
 const MATS = [null,
-  { id: 'pebble', name: 'Plain Pebbles', one: 'Plain Pebble', hard: 1, val: 1, lvl: 1, cols: ['#a89c8a', '#80766a', '#5c544c'] },
-  { id: 'copper', name: 'Copper Crumbs', one: 'Copper Crumb', hard: 1.4, val: 3, lvl: 1, cols: ['#f6ab68', '#d67c3a', '#a25424'] },
-  { id: 'tin', name: 'Tin Twinkles', one: 'Tin Twinkle', hard: 1.6, val: 5, lvl: 3, cols: ['#e6eef2', '#aebcc8', '#7c8a98'] },
-  { id: 'nickel', name: 'Nickel Nuggets', one: 'Nickel Nugget', hard: 2, val: 8, lvl: 4, cols: ['#d4dc9c', '#9eac62', '#6c7a40'] },
-  { id: 'comet', name: 'Comet Crystals', one: 'Comet Crystal', hard: 1.2, val: 11, lvl: 5, cols: ['#eafcff', '#a4e2f4', '#62b4dc'], gem: true },
-  { id: 'silver', name: 'Silver Slivers', one: 'Silver Sliver', hard: 2.4, val: 16, lvl: 6, cols: ['#ffffff', '#ccd6e6', '#94a2ba'] },
-  { id: 'gold', name: 'Golden Gravel', one: 'Golden Gravel', hard: 2.8, val: 26, lvl: 7, cols: ['#fff29a', '#f2c23a', '#c08a1a'] },
-  { id: 'ruby', name: 'Ruby Rubble', one: 'Ruby Rubble', hard: 3.4, val: 42, lvl: 8, cols: ['#ff94a2', '#e83a50', '#a81a34'], gem: true },
-  { id: 'sapphire', name: 'Sapphire Sprinkles', one: 'Sapphire Sprinkle', hard: 4, val: 68, lvl: 9, cols: ['#90b8ff', '#3a6ae8', '#1a3aa8'], gem: true },
-  { id: 'diamond', name: 'Diamond Dust', one: 'Diamond Dust', hard: 5, val: 110, lvl: 10, cols: ['#ffffff', '#b4f2ee', '#62ccd6'], gem: true },
+  { id: 'pebble', bar: 'Pebble Brick', name: 'Plain Pebbles', one: 'Plain Pebble', hard: 1, val: 1, lvl: 1, cols: ['#a89c8a', '#80766a', '#5c544c'] },
+  { id: 'copper', bar: 'Copper Bar', name: 'Copper Crumbs', one: 'Copper Crumb', hard: 1.4, val: 3, lvl: 1, cols: ['#f6ab68', '#d67c3a', '#a25424'] },
+  { id: 'tin', bar: 'Tin Bar', name: 'Tin Twinkles', one: 'Tin Twinkle', hard: 1.6, val: 5, lvl: 3, cols: ['#e6eef2', '#aebcc8', '#7c8a98'] },
+  { id: 'nickel', bar: 'Nickel Bar', name: 'Nickel Nuggets', one: 'Nickel Nugget', hard: 2, val: 8, lvl: 4, cols: ['#d4dc9c', '#9eac62', '#6c7a40'] },
+  { id: 'comet', bar: 'Comet Block', name: 'Comet Crystals', one: 'Comet Crystal', hard: 1.2, val: 11, lvl: 5, cols: ['#eafcff', '#a4e2f4', '#62b4dc'], gem: true },
+  { id: 'silver', bar: 'Silver Bar', name: 'Silver Slivers', one: 'Silver Sliver', hard: 2.4, val: 16, lvl: 6, cols: ['#ffffff', '#ccd6e6', '#94a2ba'] },
+  { id: 'gold', bar: 'Gold Bar', name: 'Golden Gravel', one: 'Golden Gravel', hard: 2.8, val: 26, lvl: 7, cols: ['#fff29a', '#f2c23a', '#c08a1a'] },
+  { id: 'ruby', bar: 'Ruby Block', name: 'Ruby Rubble', one: 'Ruby Rubble', hard: 3.4, val: 42, lvl: 8, cols: ['#ff94a2', '#e83a50', '#a81a34'], gem: true },
+  { id: 'sapphire', bar: 'Sapphire Block', name: 'Sapphire Sprinkles', one: 'Sapphire Sprinkle', hard: 4, val: 68, lvl: 9, cols: ['#90b8ff', '#3a6ae8', '#1a3aa8'], gem: true },
+  { id: 'diamond', bar: 'Diamond Block', name: 'Diamond Dust', one: 'Diamond Dust', hard: 5, val: 110, lvl: 10, cols: ['#ffffff', '#b4f2ee', '#62ccd6'], gem: true },
   // not an ore: a tough rind round some of the deep rocks. Ordinary lasers barely scratch it, and it leaves nothing worth keeping.
   { id: 'husk', name: 'Hard Husk', one: 'Hard Husk', hard: 6, val: 0, lvl: 6, cols: ['#9a94c8', '#625c94', '#3c3668'], husk: true },
 ];
@@ -92,14 +93,24 @@ const LIGHT = [
 
 // ---------------------------------------------------------------- crew
 const ROLES = {
-  cutter: { name: 'Cutter', plural: 'Cutters', desc: 'Flies out to a rock and lasers it into chunks.', did: 'cells cut', lvl: 1, cost: 25, grow: 1.8, col: '#d8463a' },
-  hauler: { name: 'Hauler', plural: 'Haulers', desc: 'Scoops up loose chunks and carries them home.', did: 'chunks hauled', lvl: 1, cost: 20, grow: 1.75, col: '#4f7fb8' },
-  tug: { name: 'Tug', plural: 'Tugs', desc: 'Hitches to a rock and hauls it home to a mooring. Big rocks want several.', did: 'rocks hitched', lvl: 2, cost: 60, grow: 2.1, col: '#5aa335' },
-  scout: { name: 'Scout', plural: 'Scouts', desc: 'Roams the deep belt and dusts off far rocks to show what is inside.', did: 'rocks looked over', lvl: 3, cost: 150, grow: 2.6, col: '#e0b62e' },
-  borer: { name: 'Borer', plural: 'Borers', desc: 'Grinds Hard Husk off a rock with a drill that lasers cannot match.', did: 'husk bored', lvl: 6, cost: 2500, grow: 2.2, col: '#8a5ac8' },
-  popper: { name: 'Popper', plural: 'Poppers', desc: 'Sets a Pop Pip that cracks a rock into pieces. Stand well back.', did: 'rocks popped', lvl: 8, cost: 12000, grow: 2.6, col: '#e8843a' },
+  cutter: { name: 'Cutter', plural: 'Cutters', desc: 'Flies out to a rock and lasers it into chunks.', did: 'cells cut', lvl: 1, cost: 25, grow: 1.8, col: '#d8463a',
+    ranks: [1000, 12000, 50000], step: 10, perk: 'Cuts {n}% faster' },
+  hauler: { name: 'Hauler', plural: 'Haulers', desc: 'Scoops up loose chunks and carries them home.', did: 'chunks hauled', lvl: 1, cost: 20, grow: 1.75, col: '#4f7fb8',
+    ranks: [1000, 12000, 50000], step: 2, perk: 'Carries {n} more chunks a trip' },
+  tug: { name: 'Tug', plural: 'Tugs', desc: 'Hitches to a rock and hauls it home to a mooring. Big rocks want several.', did: 'rocks hitched', lvl: 2, cost: 60, grow: 2.1, col: '#5aa335',
+    ranks: [5, 30, 70], step: 15, perk: 'Pulls {n}% harder' },
+  scout: { name: 'Scout', plural: 'Scouts', desc: 'Roams the deep belt and dusts off far rocks to show what is inside.', did: 'rocks looked over', lvl: 3, cost: 150, grow: 2.6, col: '#e0b62e',
+    ranks: [10, 45, 90], step: 20, perk: 'Looks a rock over {n}% quicker' },
+  borer: { name: 'Borer', plural: 'Borers', desc: 'Grinds Hard Husk off a rock with a drill that lasers cannot match.', did: 'husk bored', lvl: 6, cost: 2500, grow: 2.2, col: '#8a5ac8',
+    ranks: [800, 10000, 40000], step: 10, perk: 'Bores {n}% faster' },
+  popper: { name: 'Popper', plural: 'Poppers', desc: 'Sets a Pop Pip that cracks a rock into pieces. Stand well back.', did: 'rocks popped', lvl: 8, cost: 12000, grow: 2.6, col: '#e8843a',
+    ranks: [4, 15, 40], step: 10, perk: 'Ready again {n}% sooner' },
 };
 const ROLE_ORDER = ['cutter', 'hauler', 'tug', 'scout', 'borer', 'popper'];
+// A Minifolk gets better at the job by doing it. The count the Crew panel shows (cells cut, chunks hauled...) is what
+// earns a rank: `ranks` on the role gives the counts for the three ranks after Greenhorn, and each rank adds `step`
+// to that one Minifolk's own knack (a percentage, or for Haulers a number of chunks).
+const RANKS = ['Greenhorn', 'Steady Hand', 'Old Hand', 'Belt Legend'];
 // rocks get names, so the crew can tell you which one they mean
 const ROCK_NAMES = ['Lumpy Lou', 'Bumpy Bess', 'Craggy Greg', 'Pocky Pete', 'Dusty Dot', 'Knobbly Ned', 'Gritty Gus', 'Rumbly Rae', 'Chunky Chuck', 'Flinty Flo', 'Mossy Moe', 'Speckled Sal',
   'Wobbly Wes', 'Tumbly Tim', 'Crusty Kay', 'Husky Hank', 'Jagged Jo', 'Dimply Dee', 'Nubbly Nan', 'Rugged Rob', 'Pitted Pat', 'Stony Stan', 'Gravelly Gwen', 'Bouldery Bo',
@@ -130,6 +141,43 @@ const UPG = [
   { id: 'radio', name: 'Rock Radio', desc: 'Drifters come by 10% sooner, and idle Tugs go farther out for a rock by themselves.', cost: 150, grow: 2.6, max: 8, lvl: 4 },
   { id: 'pierce', name: 'Piercing Prisms', desc: 'Every laser gets through Hard Husk 45% faster.', cost: 3000, grow: 2.5, max: 8, lvl: 6 },
   { id: 'drill', name: 'Dandy Drills', desc: 'Borers bore 25% faster.', cost: 5000, grow: 2.4, max: 8, lvl: 6 },
+  { id: 'hearth', name: 'Hotter Hearth', desc: 'The Smelter pours each bar 20% sooner.', cost: 900, grow: 2.4, max: 8, lvl: 4, needs: 'smelter' },
   { id: 'pip', name: 'Peppier Pips', desc: 'Poppers are ready again 15% sooner, and crack a rock into more pieces.', cost: 30000, grow: 2.6, max: 6, lvl: 8 },
 ];
 const UP = {}; UPG.forEach(u => { UP[u.id] = u; });
+
+// ---------------------------------------------------------------- the smelter
+// A furnace on the station roof, built once from the Hold. It presses `batch` chunks of one ore, with `grit` Plain
+// Pebbles, into a bar that sells for `bonus` times what the ore would at its usual price, and a bar's price never wanders.
+// Plain Pebbles by themselves press into bricks. `time` is the seconds one bar takes before any Hotter Hearth.
+const SMELT = { lvl: 4, cost: 1200, batch: 8, grit: 4, time: 10, bonus: 1.5 };
+
+// ---------------------------------------------------------------- stamps for the Logbook
+// One for each feat. `test` is looked at about once a second until the stamp is earned; it reads the saved game (S),
+// so a stamp can never be lost. New stamps can be added anywhere: a save only stores the ids it has earned.
+const STAMPS = [
+  { id: 'first', ico: 'pebble', name: 'First Find', desc: 'Bring a chunk home.', test: () => chunksHome() >= 1 },
+  { id: 'k1', ico: 'hold', name: 'A Thousand Home', desc: 'Bring home 1,000 chunks.', test: () => chunksHome() >= 1000 },
+  { id: 'k100', ico: 'basket', name: 'Mountain Mover', desc: 'Bring home 100,000 chunks.', test: () => chunksHome() >= 100000 },
+  { id: 'every', ico: 'diamond', name: 'One of Everything', desc: 'Bring home every kind of ore.', test: () => MATS.every(m => !m || m.husk || S.got[m.id] > 0) },
+  { id: 'moor1', ico: 'mast', name: 'Tied Up Tidy', desc: 'Moor a rock beside the station.', test: () => S.moors >= 1 },
+  { id: 'moor50', ico: 'tug', name: 'Harbour Master', desc: 'Moor 50 rocks.', test: () => S.moors >= 50 },
+  { id: 'whopper', ico: 'winch', name: 'Whopper', desc: 'Moor a Whopping rock: 3,200 cells or more.', test: () => S.best.moor >= 3200 },
+  { id: 'five', ico: 'tug', name: 'All Together Now', desc: 'Have five Tugs pulling one rock.', test: () => S.best.tugs >= 5 },
+  { id: 'split', ico: 'cut', name: 'Clean Break', desc: 'Break a piece of 500 cells or more off a rock.', test: () => S.best.piece >= 500 },
+  { id: 'husk', ico: 'husk', name: 'Nut Cracker', desc: 'Clear 10,000 cells of Hard Husk.', test: () => S.huskN >= 10000 },
+  { id: 'pop', ico: 'pip', name: 'Stand Well Back', desc: 'Pop 10 rocks.', test: () => S.pops >= 10 },
+  { id: 'looks', ico: 'scout', name: 'Eyes Everywhere', desc: 'Have Scouts look over 100 rocks.', test: () => S.looks >= 100 },
+  { id: 'bonk', ico: 'warn', name: 'Bonk!', desc: 'Get the hopper jammed by a rock.', test: () => S.bonks >= 1 },
+  { id: 'steady', ico: 'magnet', name: 'Steady as She Goes', desc: 'Go two hours without a jammed hopper.', test: () => S.playTime - S.bonkAt >= 7200 },
+  { id: 'old', ico: 'cutter', name: 'Old Hand', desc: 'See a Minifolk reach Old Hand.', test: () => S.crew.some(c => c.rk >= 2) },
+  { id: 'legend', ico: 'star', name: 'Belt Legend', desc: 'See a Minifolk reach Belt Legend.', test: () => S.crew.some(c => c.rk >= 3) },
+  { id: 'full', ico: 'popper', name: 'Full House', desc: 'Have one of every job in the crew.', test: () => ROLE_ORDER.every(r => roleCount(r) > 0) },
+  { id: 'crowd', ico: 'bunk', name: 'Quite a Crowd', desc: 'Have 20 Minifolk in the crew.', test: () => S.crew.length >= 20 },
+  { id: 'kit', ico: 'shop', name: 'Top Shelf', desc: 'Take one Workshop line all the way.', test: () => UPG.some(u => upLvl(u.id) >= u.max) },
+  { id: 'bar1', ico: 'smelter', name: 'First Pour', desc: 'Press a bar in the Smelter.', test: () => S.barsMade >= 1 },
+  { id: 'bar500', ico: 'bar_gold', name: 'Foundry Folk', desc: 'Press 500 bars.', test: () => S.barsMade >= 500 },
+  { id: 'top', ico: 'coin', name: 'Sold at the Top', desc: 'Sell 50 chunks of one ore at the very top of its price.', test: () => S.best.top >= 50 },
+  { id: 'rich', ico: 'coin', name: 'Moneybags', desc: 'Earn a million coins.', test: () => S.earned >= 1e6 },
+  { id: 'lit', ico: 'beacon', name: 'Light in the Dark', desc: 'Light the Belt Beacon.', test: () => S.won },
+];

@@ -134,6 +134,20 @@ canvas#game{position:fixed;top:0;left:0;display:block;touch-action:none;image-re
 .n{font-weight:900;font-variant-numeric:tabular-nums}
 .chip{display:inline-flex;align-items:center;gap:.15rem;background:#f4e4bc;border:1.5px solid rgba(61,42,31,.5);border-radius:1rem;padding:.05rem .4rem .05rem .1rem;font-size:.78rem;font-weight:900;margin:.1rem .1rem 0 0}
 .chip.ok{background:#d8f0c0;border-color:#3f7f25;padding:.1rem .5rem}
+.chip.rk{padding:.02rem .45rem;font-size:.68rem;vertical-align:middle;margin:0 0 0 .15rem}
+.chip.rk0{background:#e4f0d0;border-color:rgba(63,127,37,.6)}.chip.rk1{background:#dfe6ee}.chip.rk2{background:#ffe48a}.chip.rk3{background:linear-gradient(#fff6c8,#f2c23a);border-color:var(--ink)}
+.rkn{margin-top:.25rem}
+.barrow{margin-top:.4rem;padding-top:.4rem;border-top:2px dotted rgba(106,74,50,.3)}
+.stamps{display:grid;grid-template-columns:repeat(2,1fr);gap:.4rem}
+.stamp{display:flex;align-items:center;gap:.4rem;background:#fff8e8;border:2px dashed var(--ink);border-radius:.8rem;padding:.35rem .45rem;min-width:0}
+.stamp .ico{width:1.9rem;height:1.9rem;flex:none}
+.stamp .t{font-size:.85rem;line-height:1.15}
+.stamp .s{font-size:.7rem}
+.stamp.off{background:#efe4cc;border-color:rgba(61,42,31,.45)}
+.stamp.off .ico{filter:grayscale(1);opacity:.45}
+.stamp.off .t{color:var(--ink2)}
+.card.fame{padding:.35rem .6rem;margin-bottom:.4rem}
+.card.fame .pl{font-size:1.2rem;font-weight:900;width:1.1rem;text-align:center}
 .cost{display:inline-flex;align-items:center;gap:.15rem;font-weight:900}
 .sec{font-weight:900;font-size:.85rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);margin:.7rem 0 .35rem;display:flex;align-items:center;gap:.4rem}
 .sec::after{content:"";flex:1;border-top:2px dotted rgba(106,74,50,.4)}
@@ -217,7 +231,7 @@ input[type=range]{width:100%;accent-color:var(--green);height:1.6rem}
   </div>
   <div class="menu" id="mainMenu"></div>
 </div>
-<div class="ver">v0.3</div>
+<div class="ver">v0.4</div>
 
 <div id="hud" class="hidden">
   <div class="topbar">

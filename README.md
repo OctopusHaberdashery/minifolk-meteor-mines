@@ -15,6 +15,11 @@ rocks wear, and Poppers crack a rock into pieces.
 Haulers work the yard heap by heap rather than chasing single chunks, and give up on a chunk they cannot reach. In
 Crew, each Hauler can be told what to fetch first: the nearest chunks, whatever the goal still needs, or one ore.
 
+Minifolk get better at the job by doing it: a Greenhorn becomes a Steady Hand, an Old Hand and at last a Belt Legend,
+each a little quicker or stronger, with gold pips over the pod to show it. From level 4 the Hold can build a Smelter
+on the station roof, which presses chunks (and a few Plain Pebbles for grit) into bars worth half as much again. The
+Logbook, behind the goal at the top, collects a stamp for each feat and remembers the biggest rocks moored by name.
+
 Plain canvas JavaScript, no libraries and no asset files: every picture is drawn in code.
 
 ## Run it
@@ -29,8 +34,8 @@ Add `?dev=8` to the address to run the belt eight times faster.
 
 | File | What is in it |
 | --- | --- |
-| `web/js/data.js` | The numbers: ores, level goals, crew, Workshop prices, the Belt Beacon |
-| `web/js/sim.js` | The belt: rocks, splitting, bumps, chunks, pods, money, saving. Touches nothing on the page, so it runs headless |
+| `web/js/data.js` | The numbers: ores, level goals, crew and their ranks, Workshop prices, the Smelter, the stamps, the Belt Beacon |
+| `web/js/sim.js` | The belt: rocks, splitting, bumps, chunks, pods, money, the Smelter, stamps, saving. Touches nothing on the page, so it runs headless |
 | `web/js/art.js` | Rocks, pods, the station, icons and the sky, drawn pixel by pixel |
 | `web/js/render.js` | Camera and the low-resolution picture |
 | `web/js/audio.js` | Sound, made on the spot |
@@ -43,6 +48,7 @@ Add `?dev=8` to the address to run the belt eight times faster.
     node dev/cut-test.js       # cut lines split rocks; a save loads back the same
     node dev/feature-test.js   # towing speeds, Hard Husk, Pops, saves old and new
     node dev/haul-test.js      # how fast four Haulers clear a strewn yard, and whether any get stuck
+    node dev/grow-test.js      # ranks, the Smelter, stamps and the hall of fame, and saves from before them
     node dev/diag.js 4         # plays to hour 4, then reports what every pod spends its time on
 
 The bot never rests, so read its hours as a floor for a person.

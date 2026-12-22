@@ -25,9 +25,9 @@ function botThink() {
       setWant(pk, clamp(Math.ceil(2 * pk.mass / (TOW_K * tugPull())), 1, Math.min(MAX_HITCH, nt))); asked++;
     }
   }
-  // sell, keeping back what the Beacon needs
+  // sell, keeping back what the Beacon needs and a little for the Smelter to be getting on with
   const B = lightNow();
-  for (let k = 1; k < NM; k++) { const id = MATS[k].id; sell(id, Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0))); }
+  for (let k = 1; k < NM; k++) { const id = MATS[k].id; sell(id, Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0) - smeltKeep(id))); sellBars(id); }
   if (B && canLight()) buildLight();
   // buy the cheapest thing going, keeping the crew balanced
   for (let guard = 0; guard < 20; guard++) {
@@ -38,7 +38,8 @@ function botThink() {
         : S.lvl >= ROLES.borer.lvl && nb < Math.min(3, Math.floor(nc / 3)) ? 'borer' : S.lvl >= ROLES.popper.lvl && np < 1 ? 'popper' : nh < nc ? 'hauler' : 'cutter';
       const c = hireCost(want); if (c < pc) { pc = c; pickF = () => hire(want); }
     }
-    for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
+    if (!S.smelt.built && S.lvl >= SMELT.lvl && SMELT.cost < pc) { pc = SMELT.cost; pickF = buildSmelter; }
+    for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max || (u.needs === 'smelter' && !S.smelt.built)) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
     if (!pickF || S.coins < pc * (B ? 3 : 1)) break;
     pickF();
   }
@@ -53,6 +54,7 @@ function botRun(hours, step) {
     if (S.lvl !== lvl) { lvl = S.lvl; rep.levels.push({ lvl, h: +((S.playTime - t0) / 3600).toFixed(2), crew: S.crew.length, coins: Math.round(S.coins), rocks: W.bodies.length, chunks: W.chunks.length }); }
     if (S.light !== light) { light = S.light; rep.levels.push({ beacon: light, h: +((S.playTime - t0) / 3600).toFixed(2) }); }
   }
-  rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, moors: S.moors, rocks: W.bodies.length, chunks: W.chunks.length };
+  rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, moors: S.moors, rocks: W.bodies.length, chunks: W.chunks.length,
+    bars: S.barsMade, stamps: stampCount() + '/' + STAMPS.length, ranks: S.crew.map(c => c.role[0] + c.rk).join(' '), missing: STAMPS.filter(st => !S.stamps[st.id]).map(st => st.id).join(',') };
   return rep;
 }

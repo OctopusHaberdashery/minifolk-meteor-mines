@@ -39,6 +39,16 @@ const autoReach = () => WORK_R + 70 + 85 * upLvl('radio');       // how far an i
 const popReload = () => 45 * Math.pow(0.85, upLvl('pip'));
 const popRays = () => 3 + (upLvl('pip') >> 1);
 const deepWanted = () => Math.min(DEEP_MAX, Math.round(12 + S.lvl * 1.5));
+// ---------------------------------------------------------------- what a Minifolk's rank changes
+// c.n is the work one Minifolk has done; c.rk is the rank that has earned (0 is a Greenhorn). The rank is kept on the
+// crew member, so reaching a new one can be noticed and announced.
+const rankOf = c => { const t = ROLES[c.role].ranks; let r = 0; while (r < t.length && c.n >= t[r]) r++; return r; };
+const rankBoost = c => ROLES[c.role].step * (c.rk || 0);         // per cent, or for a Hauler so many chunks
+const rankMul = c => 1 + rankBoost(c) / 100;
+const basketOf = c => basketSize() + (c.role === 'hauler' ? rankBoost(c) : 0);
+const perkWords = (role, rk) => rk > 0 ? ROLES[role].perk.replace('{n}', ROLES[role].step * rk) + '.' : '';
+const nextRankAt = c => ROLES[c.role].ranks[c.rk || 0] || 0;     // the count that earns the next rank; 0 at the top
+
 // How fast a tool gets through one cell, in cells a second. Hard Husk shrugs off ordinary laser upgrades: only
 // Piercing Prisms and a Borer's drill make a real dent in it.
 function cutRate(tool, v) {
@@ -51,9 +61,10 @@ function newBody(w, h, cells) {
   return { id: _bid++, w, h, cells, x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0, co: 1, si: 0, cx: undefined, cy: 0, n: 0, mass: 1, inertia: 1, r: 1,
     ore: new Int32Array(NM), oreN: 0, surf: null, surfDirty: true, oreList: null, oreDirty: true, oreT: 0, pix: true, plans: [], cut: 0, cutP: 0,
     needSplit: false, needProps: false, splitT: 0, propT: 0, dead: false, free: 0, rub: 0, cv: null,
-    // tugs: the Tugs hitched or on their way. held: how many are pulling. want: how many the player asked for.
+    // tugs: the Tugs hitched or on their way. held: how many are pulling, and pull: how hard between them (a seasoned
+    // Tug counts for more than one). want: how many the player asked for.
     // moored: tied up at a berth by the station. deep: turning with the deep belt. seen: somebody has had a proper look inside.
-    name: '', tugs: [], held: 0, want: 0, moored: false, berth: -1, rel: 0, deep: false, orbit: 0, seen: true, scan: 0, scout: 0, scoutT: 0,
+    name: '', tugs: [], held: 0, pull: 0, want: 0, moored: false, berth: -1, rel: 0, deep: false, orbit: 0, seen: true, scan: 0, scout: 0, scoutT: 0,
     pop: false, popped: 0, popper: 0, popT: 0, fuse: 0 };
 }
 // grid position <-> place in the belt
@@ -252,7 +263,7 @@ function spawnChunk(x, y, vx, vy, k) {
 // cut one cell out of a rock. kx,ky: which way the chunk is kicked
 function removeCell(b, i, j, kx, ky) {
   const idx = j * b.w + i, v = b.cells[idx]; if (!v) return 0;
-  b.cells[idx] = 0; b.n--; b.ore[v]--; if (isOre(v)) b.oreN--;
+  b.cells[idx] = 0; b.n--; b.ore[v]--; if (isOre(v)) b.oreN--; else if (v === HUSK) S.huskN++;
   b.pix = true; b.surfDirty = true; b.oreDirty = true; b.needProps = true;
   g2w(b, i + 0.5, j + 0.5, _p); const wx = _p[0], wy = _p[1], rx = wx - b.x, ry = wy - b.y, pvx = b.vx - b.va * ry, pvy = b.vy + b.va * rx;
   if (isOre(v) || (v === 1 && Math.random() < PEBBLE_P)) spawnChunk(wx, wy, pvx + kx + rand(-0.5, 0.5), pvy + ky + rand(-0.5, 0.5), v);
@@ -294,7 +305,7 @@ function splitBody(b) {
     nb.vx = b.vx - b.va * ry + rx / d * SPLIT_PUSH; nb.vy = b.vy + b.va * rx + ry / d * SPLIT_PUSH; nb.va = b.va + rand(-0.02, 0.02);
     for (const pl of b.plans) nb.plans.push({ x1: pl.x1 - cp.i0, y1: pl.y1 - cp.j0, x2: pl.x2 - cp.i0, y2: pl.y2 - cp.j0 });
     nb.seen = b.seen; nb.popped = b.popped;
-    addRock(nb); nb.a = b.a; nb.co = b.co; nb.si = b.si; S.splits++;
+    addRock(nb); nb.a = b.a; nb.co = b.co; nb.si = b.si; S.splits++; if (cp.n > S.best.piece) S.best.piece = cp.n;
     EV.push({ t: 'split', x: nb.x, y: nb.y, n: cp.n });
   }
   b.pix = true; b.surfDirty = true; b.oreDirty = true;
@@ -347,7 +358,7 @@ function hitStation(b) {
   if (vn < 0) {
     const rn = rx * ny - ry * nx, j = -1.35 * vn / (1 / b.mass + rn * rn / b.inertia);
     b.vx += j * nx / b.mass; b.vy += j * ny / b.mass; b.va += rn * j / b.inertia;
-    if (-vn > 0.6 && b.n >= 60 && S.bonk <= 0) { S.bonk = 8; S.bonks++; EV.push({ t: 'bonk', x: px, y: py }); }
+    if (-vn > 0.6 && b.n >= 60 && S.bonk <= 0) { S.bonk = 8; S.bonks++; S.bonkAt = S.playTime; EV.push({ t: 'bonk', x: px, y: py }); }
     if (-vn > CRUMBLE_V) crumbleAt(b, px, py, Math.min(3, 1 - vn));
   }
   const push = Math.min(0.6, ST_R - nl + 0.1); if (push > 0) { b.x += nx * push; b.y += ny * push; }
@@ -547,7 +558,7 @@ function cutterTick(p, dt) {
   if ((tx - p.x) * (tx - p.x) + (ty - p.y) * (ty - p.y) < 20) {
     g2w(b, hi + 0.5, hj + 0.5, _p); const cx = _p[0], cy = _p[1];
     p.beam = 1; p.bx = cx; p.by = cy; p.face = cx > p.x ? 1 : -1;
-    p.work = Math.min(2, p.work + cutRate(p.role, hv) * dt); p.husk = hv === HUSK;
+    p.work = Math.min(2, p.work + cutRate(p.role, hv) * rankMul(p.c) * dt); p.husk = hv === HUSK;
     if (p.work >= 1) {
       p.work -= 1; const kx = p.x - cx, ky = p.y - cy, kl = Math.hypot(kx, ky) || 1; removeCell(b, hi, hj, kx / kl * 1.3, ky / kl * 1.3); if (p.role !== 'borer' || hv === HUSK) p.c.n++;
       if (p.role === 'borer' && hv === HUSK) {            // a drill bit is wide: it takes the husk all round where it bites
@@ -579,8 +590,7 @@ function buildHeaps() {
     h.n++; h.x += ch.x; h.y += ch.y; h.by[ch.k]++;
   }
   for (const h of _heaps.values()) { h.x /= h.n; h.y /= h.n; }
-  const cap = basketSize();
-  for (const p of W.pods) if (p.role === 'hauler' && p.hk && p.st === 'idle') { const h = _heaps.get(p.hk); if (h) h.claim += cap - p.hold.length; }
+  for (const p of W.pods) if (p.role === 'hauler' && p.hk && p.st === 'idle') { const h = _heaps.get(p.hk); if (h) h.claim += basketOf(p.c) - p.hold.length; }
 }
 // What a Hauler has been told to fetch (c.pick): 'near' is whatever is handiest, 'goal' is anything the goal still
 // needs, and an ore's id is that ore alone. An ore that is no longer part of the goal counts as 'goal'.
@@ -637,7 +647,7 @@ function haulWait(p, dt) {
   podFly(p, best.x * (1 - k) + Math.cos(a) * 5, best.y * (1 - k) + Math.sin(a) * 5, dt, null, true);
 }
 function haulerTick(p, dt) {
-  const cap = basketSize(); let want = haulerWant(p.c) ? _want : null; if (p.fall) want = null;
+  const cap = basketOf(p.c); let want = haulerWant(p.c) ? _want : null; if (p.fall) want = null;
   if (p.st === 'home' || p.st === 'unload') {
     const d = Math.hypot(p.x, p.y) || 1;
     podFly(p, p.x / d * (ST_R + 3), p.y / d * (ST_R + 3), dt, null, true);
@@ -739,15 +749,16 @@ function tugTick(p, dt) {
   p.lt -= dt;
   if (p.lt <= 0) { p.lt = 2; const ux = Math.cos(p.la), uy = Math.sin(p.la), R0 = b.r + 2; p.lr = rayGrid(b, b.cx + ux * R0, b.cy + uy * R0, -ux, -uy, R0) ? R0 - _hit.s + 3 : 3; }
   const a = p.la + b.a; p.x = b.x + Math.cos(a) * p.lr; p.y = b.y + Math.sin(a) * p.lr; p.vx = b.vx; p.vy = b.vy; p.face = Math.cos(a) > 0 ? -1 : 1;
-  b.held++; p.thr = 0.7;
+  b.held++; b.pull += rankMul(p.c); p.thr = 0.7;
 }
-// every rock with Tugs pulling: the more Tugs for its weight, the faster it comes
+// every rock with Tugs pulling: the more Tugs for its weight, the faster it comes (tugs may be a fraction: see b.pull)
 function towTick(dt) {
   for (const b of W.bodies) {
     if (b.held && !b.moored && b.berth >= 0) {
       b.deep = false;
-      steerRock(b, b.held * tugPull(), towSpeed(b, b.held), dt);
-      if (berthDist(b) < 6 && Math.hypot(b.vx, b.vy) < 0.8) { b.moored = true; b.want = 0; b.seen = true; b.pix = true; b.rel = 0; S.moors = (S.moors || 0) + 1; EV.push({ t: 'moor', x: b.x, y: b.y, name: b.name }); }
+      steerRock(b, b.pull * tugPull(), towSpeed(b, b.pull), dt);
+      if (b.held > S.best.tugs) S.best.tugs = b.held;
+      if (berthDist(b) < 6 && Math.hypot(b.vx, b.vy) < 0.8) { b.moored = true; b.want = 0; b.seen = true; b.pix = true; b.rel = 0; S.moors = (S.moors || 0) + 1; fameAdd(b); EV.push({ t: 'moor', x: b.x, y: b.y, name: b.name }); }
     }
     if (!b.moored && b.berth >= 0 && !b.tugs.length && !b.want) b.berth = -1;      // nobody is bringing it after all
   }
@@ -773,8 +784,8 @@ function scoutTick(p, dt) {
   const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
   podFly(p, b.x + dx / d * (b.r + 8), b.y + dy / d * (b.r + 8), dt, b);
   if (d < b.r + 14) {
-    p.beam = 2; p.bx = b.x; p.by = b.y; p.face = b.x > p.x ? 1 : -1; b.scan += dt;
-    if (b.scan >= 5) { b.seen = true; b.pix = true; p.c.n++; p.b = null; p.t = 0; EV.push({ t: 'seen', x: b.x, y: b.y, name: b.name }); }
+    p.beam = 2; p.bx = b.x; p.by = b.y; p.face = b.x > p.x ? 1 : -1; b.scan += dt * rankMul(p.c);
+    if (b.scan >= 5) { b.seen = true; b.pix = true; p.c.n++; S.looks++; p.b = null; p.t = 0; EV.push({ t: 'seen', x: b.x, y: b.y, name: b.name }); }
   }
 }
 
@@ -792,7 +803,7 @@ function popRock(b) {
     }
   }
   crumbleAt(b, wx, wy, 2.6);
-  b.popped++; b.pop = false; b.fuse = 0;
+  b.popped++; b.pop = false; b.fuse = 0; S.pops++;
   EV.push({ t: 'pop', x: wx, y: wy, r: b.r });
   splitBody(b);
   const reach = b.r * 1.7;
@@ -829,11 +840,11 @@ function popperTick(p, dt) {
   }
   p.fuse -= dt; b.fuse = Math.max(0.01, p.fuse);                 // the Pip is ticking: back away
   podFly(p, b.x + dx / d * (b.r + 34), b.y + dy / d * (b.r + 34), dt, null);
-  if (p.fuse <= 0) { popRock(b); p.c.n++; p.cd = popReload(); p.b = null; p.st = 'idle'; p.t = 0; }
+  if (p.fuse <= 0) { popRock(b); p.c.n++; p.cd = popReload() * (1 - rankBoost(p.c) / 100); p.b = null; p.st = 'idle'; p.t = 0; }
 }
 
 function podTick(dt) {
-  for (const b of W.bodies) { b.cutP = b.cut; b.cut = 0; b.tugs.length = 0; b.held = 0; }
+  for (const b of W.bodies) { b.cutP = b.cut; b.cut = 0; b.tugs.length = 0; b.held = 0; b.pull = 0; }
   _heapT -= dt; if (_heapT <= 0) { _heapT = 0.25; buildHeaps(); }
   for (const p of W.pods) if (p.role === 'tug' && p.b && !p.b.dead) { p.slot = p.b.tugs.length; p.b.tugs.push(p); }
   for (const p of W.pods) {
@@ -844,6 +855,8 @@ function podTick(dt) {
     else popperTick(p, dt);
   }
   towTick(dt);
+  // anyone who has just earned a rank
+  for (const p of W.pods) { const c = p.c, rk = rankOf(c); if (rk !== (c.rk || 0)) { c.rk = rk; EV.push({ t: 'rank', id: c.id, name: c.name, role: c.role, rk, x: p.x, y: p.y }); } }
 }
 
 // ---------------------------------------------------------------- money and levels
@@ -852,19 +865,25 @@ function price(id) { const m = MAT[id]; return m.val * (1 + 0.25 * Math.sin(S.pl
 function priceTrend(id) { const m = MAT[id]; return Math.cos(S.playTime / (140 + m.i * 37) + m.i * 1.7); }
 function bank(id, n) {
   S.got[id] = (S.got[id] || 0) + n; S.prog[id] = (S.prog[id] || 0) + n;
-  if (S.auto[id]) { const c = price(id) * n; S.coins += c; S.earned += c; } else S.inv[id] = (S.inv[id] || 0) + n;
+  if (S.auto[id]) {                            // sells itself as it comes in, bar what the Smelter is waiting for
+    const keep = Math.min(n, Math.max(0, smeltKeep(id) - (S.inv[id] || 0))), c = price(id) * (n - keep);
+    if (keep) S.inv[id] = (S.inv[id] || 0) + keep;
+    S.coins += c; S.earned += c;
+  } else S.inv[id] = (S.inv[id] || 0) + n;
 }
 function collect(k, x, y) { const id = MATS[k].id; bank(id, 1); _rate[id] = (_rate[id] || 0) + 1; EV.push({ t: 'got', k, x, y }); }
 function sell(id, n) {
   n = Math.min(n === undefined ? 1e9 : n, S.inv[id] || 0); if (n <= 0) return 0;
-  const c = price(id) * n; S.inv[id] -= n; S.coins += c; S.earned += c; return c;
+  const c = price(id) * n; S.inv[id] -= n; S.coins += c; S.earned += c;
+  if (n > S.best.top && price(id) >= MAT[id].val * 1.24) S.best.top = n;       // sold at the very top of the market
+  return c;
 }
-function sellAll() { let c = 0; for (let k = 1; k < NM; k++) c += sell(MATS[k].id); return c; }
+function sellAll() { let c = 0; for (let k = 1; k < NM; k++) c += sell(MATS[k].id) + sellBars(MATS[k].id); return c; }
 function roleCount(role) { let n = 0; for (const c of S.crew) if (c.role === role) n++; return n; }
 function hireCost(role) { const R = ROLES[role]; return nice(R.cost * Math.pow(R.grow, roleCount(role))); }
 function addCrew(role) {
   const used = {}; for (const c of S.crew) used[c.name] = 1;
-  const free = NAMES.filter(n => !used[n]), c = { id: S.cid++, name: free.length ? pick(free) : pick(NAMES) + ' ' + S.cid, head: pick(HEADS).id, role, n: 0 };
+  const free = NAMES.filter(n => !used[n]), c = { id: S.cid++, name: free.length ? pick(free) : pick(NAMES) + ' ' + S.cid, head: pick(HEADS).id, role, n: 0, rk: 0 };
   S.crew.push(c); return c;
 }
 function hire(role) {
@@ -875,7 +894,7 @@ function hire(role) {
 function upCost(id) { const u = UP[id]; return nice(u.cost * Math.pow(u.grow, upLvl(id))); }
 function buyUp(id) {
   const u = UP[id], cost = upCost(id);
-  if (S.lvl < u.lvl || upLvl(id) >= u.max || S.coins < cost) return false;
+  if (S.lvl < u.lvl || upLvl(id) >= u.max || S.coins < cost || (u.needs === 'smelter' && !S.smelt.built)) return false;
   S.coins -= cost; S.up[id] = upLvl(id) + 1; return true;
 }
 const levelNow = () => LEVELS[S.lvl - 1] || null;
@@ -900,6 +919,80 @@ function awayGains(sec) {
   for (const id in S.rate) { const n = Math.floor(S.rate[id] * sec * 0.5); if (n > 0 && MAT[id]) { out[id] = n; bank(id, n); any = true; } }
   return any ? out : null;
 }
+
+// ---------------------------------------------------------------- the smelter
+// One bar at a time. The chunks for it leave the hold when it goes in, and the bar comes out when it is done, so a
+// save in the middle loses nothing. It always takes the dearest ore that is switched on and that the hold can spare.
+const smeltTime = () => SMELT.time * Math.pow(0.8, upLvl('hearth'));
+const smeltOn = id => S.smelt.on[id] === undefined ? id !== 'pebble' : !!S.smelt.on[id];
+const smeltNeed = id => id === 'pebble' ? SMELT.batch + SMELT.grit : SMELT.batch;
+const barWorth = id => Math.round(MAT[id].val * smeltNeed(id) * SMELT.bonus);
+// what the hold can spare: everything but what the next Beacon stage is built from
+function spare(id) { const B = lightNow(); return (S.inv[id] || 0) - (B && B.need[id] || 0); }
+// An ore set to Auto still sells as it comes in, but three bars' worth is kept back for the Smelter first.
+function smeltKeep(id) {
+  if (!S.smelt.built) return 0;
+  let k = smeltOn(id) ? smeltNeed(id) * 3 : 0;
+  if (id === 'pebble' && MATS.some(m => m && !m.husk && m.id !== 'pebble' && m.lvl <= S.lvl && smeltOn(m.id))) k += SMELT.grit * 3;
+  return k;
+}
+function smeltPick() {
+  for (let k = NM - 1; k >= 1; k--) {
+    const m = MATS[k]; if (m.husk || !smeltOn(m.id)) continue;
+    if (spare(m.id) >= smeltNeed(m.id) && (m.id === 'pebble' || spare('pebble') >= SMELT.grit)) return m.id;
+  }
+  return null;
+}
+// why nothing is in the furnace: 'off' nothing is switched on, 'beacon' the hold is being kept for the Beacon,
+// 'grit' there is ore but not the Plain Pebbles to go with it, 'ore' there is simply not enough yet
+function smeltIdle() {
+  let on = false, kept = false, grit = false;
+  for (let k = 1; k < NM; k++) {
+    const m = MATS[k]; if (m.husk || !smeltOn(m.id)) continue; on = true;
+    if (spare(m.id) >= smeltNeed(m.id)) grit = true; else if ((S.inv[m.id] || 0) >= smeltNeed(m.id)) kept = true;
+  }
+  return !on ? 'off' : grit ? ((S.inv.pebble || 0) >= SMELT.grit ? 'beacon' : 'grit') : kept ? 'beacon' : 'ore';
+}
+let _smeltWait = 0;
+function smeltTick(dt) {
+  const M = S.smelt; if (!M.built) return;
+  if (!M.cur) {
+    _smeltWait -= dt; if (_smeltWait > 0) return;
+    const id = smeltPick(); if (!id) { _smeltWait = 0.5; return; }
+    S.inv[id] -= smeltNeed(id); if (id !== 'pebble') S.inv.pebble -= SMELT.grit;
+    M.cur = id; M.t = 0;
+  }
+  M.t += dt;
+  if (M.t >= smeltTime()) {
+    const id = M.cur; M.cur = null; M.t = 0; S.barsMade++;
+    if (S.auto[id]) { const c = barWorth(id); S.coins += c; S.earned += c; } else S.bars[id] = (S.bars[id] || 0) + 1;
+    EV.push({ t: 'bar', id });
+  }
+}
+function sellBars(id, n) {
+  n = Math.min(n === undefined ? 1e9 : n, S.bars[id] || 0); if (n <= 0) return 0;
+  const c = barWorth(id) * n; S.bars[id] -= n; S.coins += c; S.earned += c; return c;
+}
+function buildSmelter() {
+  if (S.smelt.built || S.lvl < SMELT.lvl || S.coins < SMELT.cost) return false;
+  S.coins -= SMELT.cost; S.smelt.built = true; _smeltWait = 0; EV.push({ t: 'smelter' }); return true;
+}
+
+// ---------------------------------------------------------------- stamps and the hall of fame
+const chunksHome = () => { let n = 0; for (const k in S.got) n += S.got[k]; return n; };
+const stampCount = () => { let n = 0; for (const st of STAMPS) if (S.stamps[st.id]) n++; return n; };
+// A stamp remembers how far into the game it was earned. quiet: for a save from before there were stamps, which is
+// given what it has already earned without the fanfare.
+function checkStamps(quiet) {
+  for (const st of STAMPS) if (!S.stamps[st.id] && st.test()) { S.stamps[st.id] = Math.max(1, Math.round(S.playTime)); if (!quiet) EV.push({ t: 'stamp', id: st.id, name: st.name }); }
+}
+// the five biggest rocks ever moored, by name
+function fameAdd(b) {
+  if (b.n > S.best.moor) S.best.moor = b.n;
+  S.fame.push({ nm: b.name, n: b.n, h: b.ore[HUSK] > 0 ? 1 : 0, t: Math.round(S.playTime) });
+  S.fame.sort((a, c) => c.n - a.n); if (S.fame.length > 5) S.fame.length = 5;
+}
+let _stampT = 0;
 
 // ---------------------------------------------------------------- one tick
 function update(dt) {
@@ -951,14 +1044,20 @@ function update(dt) {
   podTick(dt);
   _rateT += dt;
   if (_rateT >= 10) { for (const m of MATS) if (m) S.rate[m.id] = (S.rate[m.id] || 0) * 0.8 + ((_rate[m.id] || 0) / _rateT) * 0.2; _rate = {}; _rateT = 0; }
+  smeltTick(dt);
+  _stampT -= dt; if (_stampT <= 0) { _stampT = 1; checkStamps(false); }
   checkLevel();
 }
 
 // ---------------------------------------------------------------- new game, saving
 function newGame(slot, demo) {
-  _bid = 1; _rate = {}; _rateT = 0; AWAY = null; _heapT = 0;
+  _bid = 1; _rate = {}; _rateT = 0; AWAY = null; _heapT = 0; _smeltWait = 0; _stampT = 0;
   S = { v: 2, slot, coins: 15, earned: 0, lvl: 1, prog: {}, inv: {}, got: {}, auto: {}, crew: [], up: {}, light: 0, won: false, playTime: 0, seen: {}, rate: {},
-    spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now() };
+    spawnT: 25, deepT: 20, bonk: 0, bonks: 0, cid: 1, poked: 0, lost: 0, splits: 0, moors: 0, seenAt: Date.now(),
+    // smelt.on: which ores go in the Smelter (an ore not listed does, Plain Pebbles do not). cur, t: the bar in the furnace.
+    smelt: { built: false, on: {}, cur: null, t: 0 }, bars: {}, barsMade: 0,
+    // stamps: id -> when it was earned. fame: the biggest rocks moored. best: records some stamps are given for.
+    stamps: {}, fame: [], best: { moor: 0, tugs: 0, piece: 0, top: 0 }, huskN: 0, pops: 0, looks: 0, bonkAt: 0 };
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0; W.t = 0; EV.length = 0; POKE.on = false; POKE.w = 0;
   addCrew('cutter'); addCrew('hauler');
   if (demo) {                                  // behind the title: a busier outfit, a few levels in
@@ -988,8 +1087,10 @@ function readSlot(slot) { try { const raw = localStorage.getItem(SAVE_KEY(slot))
 function peekSlot(slot) { const o = readSlot(slot); return o && o.S ? { lvl: o.S.lvl, coins: o.S.coins, crew: o.S.crew.length, time: o.S.playTime, won: o.S.won } : null; }
 function loadGame(slot) {
   const o = readSlot(slot); if (!o || !o.S) return false;
-  newGame(slot); const fresh = S, old = (o.S.v || 1) < 2;
+  newGame(slot); const fresh = S, old = (o.S.v || 1) < 2, unstamped = !o.S.stamps;
   S = Object.assign(fresh, o.S); S.slot = slot; S.v = 2;
+  S.best = Object.assign({ moor: 0, tugs: 0, piece: 0, top: 0 }, S.best);
+  for (const c of S.crew) c.rk = rankOf(c);    // ranks are worked out afresh, so a save from before there were ranks has them
   W.bodies.length = 0; W.chunks.length = 0; W.pods.length = 0;
   for (const s of o.bodies || []) {
     const b = newBody(s.w, s.h, s.z ? unrle(unb64(s.c), s.w * s.h) : unb64(s.c)); if (b.cells.length !== s.w * s.h) continue;
@@ -1002,6 +1103,7 @@ function loadGame(slot) {
   if (old) stockDeep();                        // a save from before the belt grew: fill the deep belt in
   for (const c of o.chunks || []) if (MATS[c[4]]) spawnChunk(c[0], c[1], c[2], c[3], c[4]);
   makePods();
+  if (unstamped) { if (S.bonks) S.bonkAt = S.playTime; checkStamps(true); }
   const gone = (Date.now() - (S.seenAt || Date.now())) / 1000;
   AWAY = gone > 90 ? { sec: gone, got: awayGains(gone) } : null;
   return true;

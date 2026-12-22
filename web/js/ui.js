@@ -65,6 +65,9 @@ function openHelp() {
     '<p><b>Crack the husks.</b> Later rocks wear Hard Husk that ordinary lasers barely scratch. Borers drill it off, Piercing Prisms help every laser, and a Popper cracks the whole rock open.</p>' +
     '<p><b>Mind the pieces.</b> Cut a rock right through and it comes apart, each piece keeping the spin it had. A piece that hits the station jams the hopper for a while.</p>' +
     '<p><b>Grow the outfit.</b> Meet a level\'s goals to open new ores, new jobs and new tools. Sell what you haul at the Moon Market, where prices wander.</p>' +
+    '<p><b>Keep your old hands.</b> Every Minifolk gets better at the job by doing it. A Greenhorn becomes a Steady Hand, then an Old Hand, then a Belt Legend, each a little quicker or stronger than before. The gold pips over a pod show its rank.</p>' +
+    '<p><b>Fire up the Smelter.</b> From level ' + SMELT.lvl + ' the <b>Hold</b> can build a Smelter. It presses ' + SMELT.batch + ' chunks of an ore, with ' + SMELT.grit + ' Plain Pebbles for grit, into a bar worth half as much again, at a price that never wanders.</p>' +
+    '<p><b>Fill the Logbook.</b> Feats earn stamps, and the biggest rocks you moor are remembered by name. Tap the goal at the top to see them.</p>' +
     '<p>' + (IS_PC ? 'Drag empty space to look around and roll the wheel to zoom.' : 'Drag empty space to look around and pinch to zoom.') + ' Tap the radar to jump there; Centre swaps between the yard and the whole belt.</p>' +
     '</div><div class="btns"><button class="btn green" data-act="closeModal">Got it</button></div>');
 }
@@ -116,7 +119,7 @@ const sizeWord = b => b.n < 400 ? 'Small' : b.n < 1300 ? 'Middling' : b.n < 3200
 function rockState(b) {
   if (b.moored) return b.oreN > 0 ? 'Moored beside the station.' : 'Moored, and nearly spent.';
   const dist = Math.max(0, berthDistGuess(b));
-  if (b.held > 0) return b.held + ' of ' + Math.max(b.want, b.tugs.length) + (b.held === 1 && b.tugs.length < 2 ? ' Tug' : ' Tugs') + ' pulling · about ' + fmtTime(dist / towSpeed(b, b.held)) + ' to go';
+  if (b.held > 0) return b.held + ' of ' + Math.max(b.want, b.tugs.length) + (b.held === 1 && b.tugs.length < 2 ? ' Tug' : ' Tugs') + ' pulling · about ' + fmtTime(dist / towSpeed(b, b.pull || b.held)) + ' to go';
   if (b.tugs.length) return (b.tugs.length === 1 ? 'A Tug is' : b.tugs.length + ' Tugs are') + ' on the way.';
   if (b.want > 0) return roleCount('tug') ? (freeBerth() < 0 && b.berth < 0 ? 'Waiting for a free mooring.' : 'Waiting for a free Tug.') : 'No Tugs in the crew yet.';
   return b.deep ? 'Turning with the deep belt.' : 'Drifting through the yard.';
@@ -189,6 +192,7 @@ function hintTick(dt) {
   else if (!k && !S.seen.h6 && S.lvl >= ROLES.scout.lvl && S.seen.h5) { k = 'h6'; t = 'Far rocks keep their ore under dust. A <b>Scout</b> dusts them off, and the radar then shows each one in the colour of its best ore.'; }
   else if (!k && !S.seen.h7 && S.lvl >= HUSK_LVL) { k = 'h7'; t = 'Some deep rocks now wear <b>Hard Husk</b>. Lasers barely scratch it. Hire a <b>Borer</b>, fit <b>Piercing Prisms</b>, or bump the rock hard enough to chip it.'; }
   else if (!k && !S.seen.h8 && S.lvl >= ROLES.popper.lvl) { k = 'h8'; t = '<b>Poppers</b> are in. Pick a rock and press <b>Pop</b>: it cracks into pieces, husk and all. The pieces go where they please, so mind the station.'; }
+  else if (!k && !S.seen.h9 && S.lvl >= SMELT.lvl && !S.smelt.built && S.coins >= SMELT.cost) { k = 'h9'; t = 'We can afford a <b>Smelter</b>. Build it from the <b>Hold</b> and it presses chunks into bars worth half as much again.'; }
   else if (!k && !S.seen.h5 && S.lvl >= CUT_LVL) { k = 'h5'; t = 'New tool: <b>Cut</b>. Tap it, then drag across a rock to show the Cutters where to slice. Mind which way the halves tumble!'; }
   const el = $('hint');
   if (k !== UI.hintK) {
@@ -206,6 +210,7 @@ function unlocksAt(lvl) {
   for (const r of ROLE_ORDER) if (ROLES[r].lvl === lvl && lvl > 1) out.push('You can hire ' + ROLES[r].plural + '.');
   for (const u of UPG) if (u.lvl === lvl && lvl > 1) out.push('New in the Workshop: ' + u.name + '.');
   if (lvl === CUT_LVL) out.push('New tool: Cut lines.');
+  if (lvl === SMELT.lvl) out.push('The Smelter can be built, from the Hold.');
   if (lvl === LEVELS.length + 1) out.push('The crew can start on the Belt Beacon.');
   return out;
 }
@@ -223,7 +228,8 @@ const PAN = {
           (r === 'hauler' && haulers.length ? '<div class="row picka"><span class="s">' + (haulers.length > 1 ? 'All fetch' : 'Fetches') + '</span>' + pickRow('all', same) + '</div>' : '') + '</div>';
       }
       h += '<div class="sec">The Minifolk</div>';
-      for (const c of S.crew) h += '<div class="card"><div class="row"><img class="ico lg" src="' + podURL(c.role, c.head) + '" alt=""><div class="grow"><div class="t">' + esc(c.name) + '</div><div class="s">' + ROLES[c.role].name + ' · <span data-live="crew:' + c.id + '"></span></div></div></div>' +
+      for (const c of S.crew) h += '<div class="card"><div class="row"><img class="ico lg" src="' + podURL(c.role, c.head) + '" alt=""><div class="grow"><div class="t">' + esc(c.name) + ' <span class="chip rk rk' + (c.rk || 0) + '">' + RANKS[c.rk || 0] + '</span></div>' +
+        '<div class="s">' + ROLES[c.role].name + ' · <span data-live="crew:' + c.id + '"></span></div><div class="bar' + (nextRankAt(c) ? '' : ' gold') + '"><i data-bar="rank:' + c.id + '"></i></div><div class="s rkn" data-live="rank:' + c.id + '"></div></div></div>' +
         (c.role === 'hauler' ? pickRow(c.id, pickOf(c)) + '<div class="s pickn">' + pickWords(pickOf(c)) + '</div>' : '') + '</div>';
       return h;
     },
@@ -233,8 +239,8 @@ const PAN = {
     body() {
       let h = '';
       for (const u of UPG) {
-        const lock = S.lvl < u.lvl, lv = upLvl(u.id), cost = upCost(u.id);
-        h += '<div class="card' + (lock ? ' locked' : '') + '"><div class="row">' + ico(u.id, 'lg') + '<div class="grow"><div class="t">' + u.name + ' <span class="s">' + lv + '/' + u.max + '</span></div><div class="s">' + (lock ? 'Opens at level ' + u.lvl + '.' : u.desc) + '</div>' +
+        const need = u.needs === 'smelter' && !S.smelt.built && S.lvl >= u.lvl, lock = S.lvl < u.lvl || need, lv = upLvl(u.id), cost = upCost(u.id);
+        h += '<div class="card' + (lock ? ' locked' : '') + '"><div class="row">' + ico(u.id, 'lg') + '<div class="grow"><div class="t">' + u.name + ' <span class="s">' + lv + '/' + u.max + '</span></div><div class="s">' + (need ? 'Wants a Smelter first. Build one from the Hold.' : lock ? 'Opens at level ' + u.lvl + '.' : u.desc) + '</div>' +
           '<div class="bar"><i style="width:' + (lv / u.max * 100) + '%"></i></div></div>' + (lock ? '' : lv >= u.max ? '<span class="chip ok">Done</span>' : '<button class="btn green sm" data-act="up" data-arg="' + u.id + '" data-cost="' + cost + '">' + coin(cost) + '</button>') + '</div></div>';
       }
       return h;
@@ -243,11 +249,20 @@ const PAN = {
   hold: {
     ico: 'hold', title: 'Hold', sub: () => 'Sell to the Moon Market',
     body() {
+      const built = S.smelt.built, early = S.lvl < SMELT.lvl;
       let h = '<p class="p">Prices at the Moon Market wander. Sell when the arrow points up, or set a thing to <b>Auto</b> and it sells itself as it comes in.</p>';
+      const recipe = 'Presses ' + SMELT.batch + ' chunks of an ore, with ' + SMELT.grit + ' Plain Pebbles for grit, into a bar. A bar sells for half as much again as its ore, at a price that never wanders.';
+      if (built) h += '<div class="card"><div class="row">' + ico('smelter', 'lg') + '<div class="grow"><div class="t">The Smelter</div><div class="s" data-live="smelt"></div><div class="bar gold"><i data-bar="smelt"></i></div></div></div>' +
+        '<div class="s rkn">It takes the dearest ore marked <b>Smelt</b>. A thing set to Auto keeps three bars\' worth back for it, and its bars sell as they are poured.</div></div>';
+      else h += '<div class="card' + (early ? ' locked' : '') + '"><div class="row">' + ico('smelter', 'lg') + '<div class="grow"><div class="t">The Smelter</div><div class="s">' + (early ? 'Opens at level ' + SMELT.lvl + '.' : recipe) + '</div></div>' +
+        (early ? '' : '<button class="btn green sm" data-act="smelter" data-cost="' + SMELT.cost + '">Build ' + coin(SMELT.cost) + '</button>') + '</div></div>';
       for (let k = 1; k < NM; k++) {
         const m = MATS[k]; if (m.husk || (m.lvl > S.lvl && !S.got[m.id])) continue;
         h += '<div class="card"><div class="row">' + ico(m.id, 'lg') + '<div class="grow"><div class="t">' + m.name + '</div><div class="s"><span class="n" data-live="inv:' + m.id + '"></span> in the hold · <span class="n" data-live="price:' + m.id + '"></span> each</div></div>' +
-          '<button class="btn sm' + (S.auto[m.id] ? ' on' : '') + '" data-act="auto" data-arg="' + m.id + '">Auto</button><button class="btn gold sm" data-act="sell" data-arg="' + m.id + '">Sell</button></div></div>';
+          '<button class="btn sm' + (S.auto[m.id] ? ' on' : '') + '" data-act="auto" data-arg="' + m.id + '">Auto</button><button class="btn gold sm" data-act="sell" data-arg="' + m.id + '">Sell</button></div>' +
+          // the bars pressed from it, once there is a Smelter
+          (built ? '<div class="row barrow">' + ico('bar_' + m.id) + '<div class="grow s"><span class="n" data-live="bars:' + m.id + '"></span> · <span class="n">' + fmt(barWorth(m.id)) + '</span> each</div>' +
+            '<button class="btn sm' + (smeltOn(m.id) ? ' on' : '') + '" data-act="smelt" data-arg="' + m.id + '">Smelt</button><button class="btn gold sm" data-act="sellBars" data-arg="' + m.id + '">Sell</button></div>' : '') + '</div>';
       }
       return h + '<div class="btns"><button class="btn gold" data-act="sellAll">Sell everything · ' + ico('coin', 'sm') + '<span data-live="worth"></span></button></div>' + (lightNow() ? '<p class="s" style="text-align:center">Sell everything keeps back what the next Beacon stage needs.</p>' : '');
     },
@@ -269,8 +284,16 @@ const PAN = {
           (now ? Object.keys(B.need).map(k => bar(k, S.inv[k] || 0, B.need[k])).join('') + bar('coin', S.coins, B.coins) : '<div class="s">' + Object.keys(B.need).map(k => fmt(B.need[k]) + ' ' + MAT[k].name).join(', ') + ' and ' + fmt(B.coins) + ' coins</div>') + '</div>' +
           (now ? '<button class="btn green sm' + (canLight() ? '' : ' poor') + '" data-act="light">Build</button>' : '') + '</div></div>';
       });
-      h += '<div class="sec">Logbook</div><div class="tiles">' + [['Chunks home', Object.keys(S.got).reduce((a, k) => a + S.got[k], 0)], ['Rocks moored', S.moors || 0], ['Rocks split', S.splits], ['Coins earned', S.earned], ['Chunks lost', S.lost], ['Time played', fmtTime(S.playTime)]]
+      h += '<div class="sec">Logbook</div><div class="tiles">' + [['Chunks home', chunksHome()], ['Rocks moored', S.moors || 0], ['Rocks split', S.splits], ['Coins earned', S.earned], ['Chunks lost', S.lost], ['Time played', fmtTime(S.playTime)],
+        ['Bars pressed', S.barsMade], ['Rocks popped', S.pops], ['Hopper jams', S.bonks]]
         .map(a => '<div class="tile"><b>' + (typeof a[1] === 'number' ? fmt(a[1]) : a[1]) + '</b>' + a[0] + '</div>').join('') + '</div>';
+      // stamps: the ones earned come first, in the order they were earned
+      const got = STAMPS.filter(st => S.stamps[st.id]).sort((a, b) => S.stamps[a.id] - S.stamps[b.id]), todo = STAMPS.filter(st => !S.stamps[st.id]);
+      h += '<div class="sec">Stamps · ' + got.length + ' of ' + STAMPS.length + '</div><div class="stamps">' + got.concat(todo).map(st => '<div class="stamp' + (S.stamps[st.id] ? '' : ' off') + '">' + ico(st.ico) +
+        '<div class="grow"><div class="t">' + st.name + (S.stamps[st.id] ? ' ✓' : '') + '</div><div class="s">' + st.desc + '</div></div></div>').join('') + '</div>';
+      h += '<div class="sec">Hall of fame</div>';
+      if (!S.fame.length) h += '<p class="s">The five biggest rocks you moor will be remembered here by name.</p>';
+      S.fame.forEach((f, i) => { h += '<div class="card fame"><div class="row"><b class="pl">' + (i + 1) + '</b>' + ico(f.h ? 'husk' : 'pebble') + '<div class="grow"><div class="t">' + esc(f.nm) + '</div><div class="s">' + sizeWord(f) + (f.h ? ' husked' : '') + ' rock · ' + fmt(f.n) + ' cells · moored ' + fmtTime(f.t) + ' in</div></div></div></div>'; });
       return h;
     },
   },
@@ -302,9 +325,22 @@ function liveTick() {
     const a = s.dataset.live.split(':'); let t = '';
     if (a[0] === 'inv') t = fmt(S.inv[a[1]] || 0);
     else if (a[0] === 'price') { const up = priceTrend(a[1]) > 0; t = price(a[1]).toFixed(1) + (up ? ' <span style="color:#3f7f25">▲</span>' : ' <span style="color:#b03a2a">▼</span>'); }
-    else if (a[0] === 'worth') { let w = 0; const B = lightNow(); for (let k = 1; k < NM; k++) { const id = MATS[k].id; w += Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0)) * price(id); } t = fmt(w); }
+    else if (a[0] === 'worth') { let w = 0; const B = lightNow(); for (let k = 1; k < NM; k++) { const id = MATS[k].id; w += Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0)) * price(id) + (S.bars[id] || 0) * (MATS[k].husk ? 0 : barWorth(id)); } t = fmt(w); }
     else if (a[0] === 'crew') { const c = S.crew.find(x => x.id === +a[1]); if (c) t = fmt(c.n) + ' ' + ROLES[c.role].did; }
+    else if (a[0] === 'rank') { const c = S.crew.find(x => x.id === +a[1]); if (c) { const nx = nextRankAt(c), pk = perkWords(c.role, c.rk || 0); t = nx ? (pk ? pk + ' ' : '') + RANKS[(c.rk || 0) + 1] + ' at ' + fmt(nx) + '.' : pk + ' Top of the trade.'; } }
+    else if (a[0] === 'bars') { const n = S.bars[a[1]] || 0; t = fmt(n) + ' ' + MAT[a[1]].bar + (n === 1 ? '' : 's'); }
+    else if (a[0] === 'smelt') {
+      const M = S.smelt, why = M.cur ? '' : smeltIdle();
+      t = M.cur ? 'Pressing a ' + MAT[M.cur].bar + ' · one every ' + (Math.round(smeltTime() * 10) / 10) + 's' : why === 'off' ? 'Idle: nothing is marked to smelt.' : why === 'grit' ? 'Waiting for Plain Pebbles: every bar takes ' + SMELT.grit + ' for grit.'
+        : why === 'beacon' ? 'Idle: the hold is being kept for the Beacon.' : 'Waiting for ' + SMELT.batch + ' chunks of something to press.';
+    }
     if (s.innerHTML !== t) s.innerHTML = t;
+  }
+  for (const s of el.querySelectorAll('[data-bar]')) {
+    const a = s.dataset.bar.split(':'); let f = 0;
+    if (a[0] === 'smelt') f = S.smelt.cur ? S.smelt.t / smeltTime() : 0;
+    else if (a[0] === 'rank') { const c = S.crew.find(x => x.id === +a[1]); if (c) { const R0 = ROLES[c.role].ranks, rk = c.rk || 0, lo = rk ? R0[rk - 1] : 0; f = rk >= R0.length ? 1 : (c.n - lo) / (R0[rk] - lo); } }
+    const w = Math.round(clamp(f, 0, 1) * 100) + '%'; if (s.style.width !== w) s.style.width = w;
   }
 }
 
@@ -338,13 +374,19 @@ const ACT = {
     AUDIO.ui('tap'); renderPanel();
   },
   up(id) { if (buyUp(id)) { AUDIO.ui('buy'); renderPanel(); } else { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); } },
+  smelter() {
+    if (buildSmelter()) { AUDIO.ui('buy'); toast('The Smelter is lit. Mark what it should press with <b>Smelt</b>.', false, 'smelter'); renderPanel(); }
+    else { AUDIO.ui('no'); toast('Not enough coins yet.', true, 'coin'); }
+  },
+  smelt(id) { S.smelt.on[id] = !smeltOn(id); AUDIO.ui('tap'); renderPanel(); },
+  sellBars(id) { const c = sellBars(id); if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick(); },
   sell(id) { const c = sell(id); if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick(); },
   sellAll() {
     const B = lightNow(); let c = 0;
-    for (let k = 1; k < NM; k++) { const id = MATS[k].id, keep = B && B.need[id] || 0; c += sell(id, Math.max(0, (S.inv[id] || 0) - keep)); }
+    for (let k = 1; k < NM; k++) { const id = MATS[k].id, keep = B && B.need[id] || 0; c += sell(id, Math.max(0, (S.inv[id] || 0) - keep)) + sellBars(id); }
     if (c > 0) { AUDIO.ui('sell'); toast('Sold for ' + fmt(c) + ' coins.', false, 'coin'); } else AUDIO.ui('no'); liveTick();
   },
-  auto(id) { S.auto[id] = !S.auto[id]; if (S.auto[id]) sell(id); AUDIO.ui('tap'); renderPanel(); },
+  auto(id) { S.auto[id] = !S.auto[id]; if (S.auto[id]) { sell(id, Math.max(0, (S.inv[id] || 0) - smeltKeep(id))); sellBars(id); } AUDIO.ui('tap'); renderPanel(); },
   cut() {
     if (S.lvl < CUT_LVL) { AUDIO.ui('no'); toast('Cut lines open at level ' + CUT_LVL + '.', true, 'cut'); return; }
     UI.cut = !UI.cut; AUDIO.ui('tap');
@@ -386,6 +428,11 @@ function uiEvent(e) {
     unlocksAt(e.lvl).forEach((t, i) => setTimeout(() => { if (UI.inGame) toast(t, false, 'star'); }, 2500 + i * 1100));
     UI.last = {}; if (UI.panel) renderPanel(); saveGame();
   }
+  else if (e.t === 'rank') {
+    toast(esc(e.name) + ' is now ' + (/^[AEIOU]/.test(RANKS[e.rk]) ? 'an ' : 'a ') + RANKS[e.rk] + '. ' + perkWords(e.role, e.rk), false, e.role);
+    if (UI.panel === 'crew') renderPanel();
+  }
+  else if (e.t === 'stamp') { const st = STAMPS.find(q => q.id === e.id); toast('A stamp for the Logbook: <b>' + e.name + '</b>', false, st ? st.ico : 'star'); if (UI.panel === 'goals') renderPanel(); }
   else if (e.t === 'bonk') toast('Bonk! A rock has knocked the hopper skew. No unloading until it is set straight.', true, 'warn');
   else if (e.t === 'gone') { if (W.t > UI.goneT) { UI.goneT = W.t + 120; toast('A rock drifted off with ore still in it.' + (S.lvl >= 2 && !roleCount('tug') ? ' A Tug would have caught it.' : ''), false, 'warn'); } }
   else if (e.t === 'moor') { toast(esc(e.name) + ' is moored and ready for cutting.', false, 'mast'); }

@@ -54,6 +54,10 @@ const AUDIO = {
     else if (e.t === 'pop') { this.tone(70, 0.7, 'sine', 0.4, 0.4); this.tone(160, 0.25, 'triangle', 0.2, 0.3); this.hiss(0.7, 0.4, 420, 0.5); this.hiss(0.25, 0.25, 2400, 0.8); }
     else if (e.t === 'moor') { this.tone(this.note(7), 0.18, 'triangle', 0.12); this.tone(this.note(12), 0.3, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.12); }
     else if (e.t === 'seen') { if (this.ok('seen', 0.5)) { this.tone(1400, 0.07, 'sine', 0.05, 1.3); this.tone(1900, 0.1, 'sine', 0.05, 1.2, null, this.ctx.currentTime + 0.08); } }
+    else if (e.t === 'bar') { if (this.ok('bar', 0.5)) { this.hiss(0.18, 0.07, 3200, 1.5); this.tone(this.note(19), 0.25, 'triangle', 0.07, 0, null, this.ctx.currentTime + 0.05); this.tone(this.note(31), 0.35, 'sine', 0.04, 0, null, this.ctx.currentTime + 0.05); } }
+    else if (e.t === 'smelter') { this.tone(90, 0.6, 'sine', 0.25, 0.6); this.hiss(0.6, 0.15, 600, 0.6); [7, 12, 19].forEach((s, i) => this.tone(this.note(s), 0.4, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.25 + i * 0.1)); }
+    else if (e.t === 'rank') [7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.3, 'triangle', 0.11, 0, null, this.ctx.currentTime + i * 0.1));
+    else if (e.t === 'stamp') { this.tone(110, 0.12, 'square', 0.08, 0.6); [12, 19, 24].forEach((s, i) => this.tone(this.note(s + 12), 0.35, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.12 + i * 0.08)); }
     else if (e.t === 'level' || e.t === 'light') [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.5, 'triangle', 0.14, 0, null, this.ctx.currentTime + i * 0.09));
   },
   ui(kind) {

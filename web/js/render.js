@@ -54,6 +54,8 @@ function renderEvent(e) {
   else if (e.t === 'latch') for (let n = 8; n > 0; n--) { const a = rand(0, TAU); part(e.x, e.y, Math.cos(a) * 6, Math.sin(a) * 6, 0.5, '#9ad870', false); }
   else if (e.t === 'pop') { for (let n = rich ? 70 : 30; n > 0; n--) { const a = rand(0, TAU), v = rand(4, 34); part(e.x, e.y, Math.cos(a) * v, Math.sin(a) * v, rand(0.5, 1.8), n % 3 === 0 ? '#ffe48a' : n % 3 === 1 ? '#ff9a4a' : '#d8d0c0', n % 2 === 0); } R.boom = { x: e.x, y: e.y, r: e.r, t: 0 }; }
   else if (e.t === 'moor' || e.t === 'seen') for (let n = 14; n > 0; n--) { const a = n / 14 * TAU; part(e.x + Math.cos(a) * 8, e.y + Math.sin(a) * 8, Math.cos(a) * 9, Math.sin(a) * 9, 0.7, e.t === 'moor' ? '#ffe48a' : '#7ee0f0', false); }
+  else if (e.t === 'bar') { const P = PAL_CSS[MAT[e.id].i]; for (let n = rich ? 12 : 6; n > 0; n--) part(SMELT_AT.x + rand(-1, 1), SMELT_AT.y, rand(-5, 5), rand(-13, -4), rand(0.5, 1.2), n % 3 ? P[1] : '#ffe48a', n % 2 === 0); }
+  else if (e.t === 'rank') for (let n = 12; n > 0; n--) { const a = n / 12 * TAU; part(e.x + Math.cos(a) * 3, e.y + Math.sin(a) * 3, Math.cos(a) * 7, Math.sin(a) * 7 - 3, 0.9, n % 2 ? '#ffe48a' : '#ffffff', n % 3 === 0); }
   else if (e.t === 'rubble') for (let n = Math.min(40, 8 + (e.r || 6) * 1.5); n > 0; n--) { const a = rand(0, TAU), d = rand(0, e.r || 6); part(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, rand(-3, 3), rand(-3, 3), rand(0.6, 1.8), n % 2 ? '#a89c8a' : '#5c544c', n % 3 === 0); }
 }
 
@@ -159,7 +161,7 @@ function render(dt) {
   }
 
   // the station
-  const st = stationSprite(upLvl('bunk'), S.light), sx = Math.round(ox), sy = Math.round(oy);
+  const st = stationSprite(upLvl('bunk'), S.light, S.smelt.built), sx = Math.round(ox), sy = Math.round(oy);
   if (S.won) {                                 // the Belt Beacon sweeps the belt
     g.globalCompositeOperation = 'lighter';
     for (let n = 0; n < 2; n++) {
@@ -171,6 +173,10 @@ function render(dt) {
   }
   g.setTransform(z, 0, 0, z, sx, sy); g.drawImage(st.c, -st.ax, -st.ay); g.setTransform(1, 0, 0, 1, 0, 0);
   if (R.t % 1.6 < 0.25) { g.fillStyle = '#ff5a4a'; g.fillRect(Math.round(sx - 10 * z), Math.round(sy - (ST_R + 8) * z), Math.max(1, Math.round(z * 2)), Math.max(1, Math.round(z))); }
+  if (S.smelt.cur) {                           // the furnace is lit: its door flickers and the chimney smokes
+    g.fillStyle = Math.floor(R.t * 9) % 2 ? '#ffe48a' : '#ffb040'; g.fillRect(Math.round(sx + 8 * z), Math.round(sy - ST_R * z), Math.max(1, Math.round(3 * z)), Math.max(1, Math.round(2 * z)));
+    if (Math.random() < dt * 5) part(SMELT_AT.x + rand(-0.5, 0.5), SMELT_AT.y, rand(-1, 1.5), rand(-6, -3), rand(1, 2.2), Math.random() < 0.5 ? '#b8b0c8' : '#8a8498', true);
+  }
   if (S.bonk > 0 && Math.floor(R.t * 5) % 2) { g.fillStyle = '#ff5a4a'; g.fillRect(Math.round(sx - 4 * z), Math.round(sy + (ST_R - 1) * z), Math.round(8 * z), Math.round(3 * z)); }
   if (R.flash > 0) { g.fillStyle = 'rgba(255,240,170,' + (R.flash * 0.55).toFixed(2) + ')'; g.fillRect(Math.round(sx - 4 * z), Math.round(sy + (ST_R - 1) * z), Math.round(8 * z), Math.round(4 * z)); R.flash = Math.max(0, R.flash - dt * 3); }
 
@@ -208,8 +214,13 @@ function render(dt) {
       g.fillStyle = f ? '#ffe48a' : '#ff9a4a'; g.fillRect(Math.round(x + fx * 6 * zs - ps / 2), Math.round(y + fy * 6 * zs - ps / 2), ps, ps);
     }
     g.setTransform(p.face * zs, 0, 0, zs, Math.round(x), Math.round(y)); g.drawImage(spr.c, -spr.ax, -spr.ay); g.setTransform(1, 0, 0, 1, 0, 0);
+    if (p.c.rk > 0) {                                       // rank pips over the pod: one for each rank earned
+      const s = Math.max(1, Math.round(zs)), n = p.c.rk, x0 = Math.round(x - (n * (s + 1) - 1) / 2), y0 = Math.round(y - 9 * zs) - s;
+      g.fillStyle = INK; g.fillRect(x0 - 1, y0 - 1, n * (s + 1) + 1, s + 2);
+      g.fillStyle = n > 2 ? '#fff29a' : '#f2c23a'; for (let i = 0; i < n; i++) g.fillRect(x0 + i * (s + 1), y0, s, s);
+    }
     if (p.role === 'hauler' && p.hold.length) {             // how full the basket is
-      const cap = basketSize(), wd = Math.round(9 * zs), f = Math.round(wd * Math.min(1, p.hold.length / cap));
+      const cap = basketOf(p.c), wd = Math.round(9 * zs), f = Math.round(wd * Math.min(1, p.hold.length / cap));
       g.fillStyle = INK; g.fillRect(Math.round(x - wd / 2) - 1, Math.round(y + 8 * zs), wd + 2, thin + 2); g.fillStyle = PAL_CSS[p.hold[p.hold.length - 1]][1]; g.fillRect(Math.round(x - wd / 2), Math.round(y + 8 * zs) + 1, f, thin);
     }
   }

@@ -63,10 +63,11 @@ function podSprite(role, headId) {
 
 // ---------------------------------------------------------------- the station
 // A snug round hull in barn red and cream, with a lit row of windows, a hopper mouth underneath and bunk pods that
-// are added as the crew grows. The Belt Beacon is built up on its roof.
+// are added as the crew grows. The Belt Beacon is built up on its roof, and the Smelter sits beside it.
 const _st = {};
-function stationSprite(bunk, light) {
-  const key = bunk + '.' + light; if (_st[key]) return _st[key];
+const SMELT_AT = { x: 9.5, y: -ST_R - 9 };     // the top of the Smelter's chimney, from the middle of the station
+function stationSprite(bunk, light, smelter) {
+  const key = bunk + '.' + light + (smelter ? '.s' : ''); if (_st[key]) return _st[key];
   const W0 = 60, H0 = 84, ax = 30, ay = 56, c = newCanvas(W0, H0), g = c.getContext('2d'), R0 = ST_R;
   const box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(ax + x, ay + y, w, h); };
   // bunk pods round the rim
@@ -79,6 +80,12 @@ function stationSprite(bunk, light) {
   if (light > 1) { box(-4, -R0 - 16, 8, 14, INK); for (let s = 0; s < 4; s++) box(-3, -R0 - 15 + s * 3, 6, 3, s % 2 ? '#d8463a' : '#fbf3df'); box(1, -R0 - 15, 2, 12, 'rgba(0,0,0,.14)'); }
   if (light > 2) { box(-5, -R0 - 22, 10, 7, INK); box(-4, -R0 - 21, 8, 5, '#9ad0e8'); box(-4, -R0 - 21, 2, 5, '#cfefff'); box(-6, -R0 - 23, 12, 2, INK); box(-5, -R0 - 23, 10, 1, '#d8463a'); }
   if (light > 3) { box(-2, -R0 - 20, 4, 3, '#ffe48a'); box(-1, -R0 - 20, 2, 2, '#ffffff'); box(-2, -R0 - 26, 4, 3, INK); box(-1, -R0 - 25, 2, 2, '#d8463a'); }
+  // the Smelter: a squat brick furnace with a glowing door and a chimney (the hull covers its foot)
+  if (smelter) {
+    box(8, -R0 - 9, 3, 6, INK); box(9, -R0 - 8, 1, 5, '#8a8478'); box(8, -R0 - 9, 3, 1, INK); box(7, -R0 - 9, 5, 1, INK);
+    box(6, -R0 - 4, 7, 9, INK); box(7, -R0 - 3, 5, 7, '#a25424'); box(7, -R0 - 3, 5, 1, '#d67c3a'); box(11, -R0 - 2, 1, 6, '#7a3a18');
+    box(8, -R0 - 1, 3, 3, '#2a1d16'); box(8, -R0, 3, 2, '#ff9a4a'); box(9, -R0, 1, 1, '#ffe48a');
+  }
   // aerial
   box(-9, -R0 - 6, 1, 7, INK); box(-10, -R0 - 7, 3, 2, INK);
   // hopper mouth
@@ -121,6 +128,8 @@ const ICON_MAPS = {
   pierce: ['.....##.....', '....#Bw#....', '....#BB#....', '...#BwBb#...', '...#BBBb#...', 'rr#BBBBbb#YY', 'rr#BBBBbb#YY', '.#BBBBBbbb#.', '.#BBBBbbbb#.', '############', '............', '............'],
   drill: ['............', '.####.......', '#sSs##......', '#sSsdS##....', '#sSsdSsd##..', '#sSsdSsdSs##', '#sSsdSsdSs##', '#sSsdSsd##..', '#sSsdS##....', '#sSs##......', '.####.......', '............'],
   pip: ['.........Y..', '........#o#.', '.......#....', '...#####....', '..#ddddd#...', '.#dSdddkk#..', '.#dSddkkk#..', '.#dddkkkk#..', '.#ddkkkkk#..', '..#kkkkk#...', '...#####....', '............'],
+  smelter: ['.......###..', '.......#s#..', '.......#s#..', '..########..', '.#NNNNNNNN#.', '.#nnnnnnnn#.', '.#n######n#.', '.#n#oYYo#n#.', '.#n#YwwY#n#.', '.#n#oYYo#n#.', '.#nnnnnnnn#.', '.##########.'],
+  hearth: ['.....#......', '....#o#.....', '....#o#.#...', '...#oo##o#..', '..#ooYoooo#.', '..#oYYYooo#.', '.#ooYwYYoo#.', '.#oYYwwYoo#.', '.#oYwwwYoo#.', '..#oYwwYo#..', '...#oooo#...', '....####....'],
   warn: ['.....##.....', '....#YY#....', '....#YY#....', '...#Y##Y#...', '...#Y##y#...', '..#YY##yy#..', '..#YY##yy#..', '.#YYY##yyy#.', '.#YYYYyyyy#.', '#YYYY##yyyy#', '#YYYyyyyyyy#', '############'],
 };
 const _ico = {};
@@ -134,6 +143,15 @@ function iconCanvas(k) {
       else { disc(g, x + 0.5, y + 0.5, r + 1, INK); disc(g, x + 0.5, y + 0.5, r, (dx, dy) => dx + dy < -r * 0.7 ? P[1] : dx + dy > r * 0.7 ? P[3] : P[2]); px(g, x - 1, y - 1, P[0]); }
     };
     lump(4, 10, 3); lump(11, 10, 3); lump(8, 5, 3);
+  }
+  else if (k.slice(0, 4) === 'bar_' && MAT[k.slice(4)]) {      // two bars of the stuff, stacked
+    const P = PAL_CSS[MAT[k.slice(4)].i];
+    const bar = (x, y) => {
+      g.fillStyle = INK; g.fillRect(x + 1, y, 9, 1); g.fillRect(x, y + 1, 11, 4); g.fillRect(x + 1, y + 5, 9, 1);
+      g.fillStyle = P[2]; g.fillRect(x + 1, y + 1, 9, 4); g.fillStyle = P[1]; g.fillRect(x + 2, y + 1, 7, 1); g.fillStyle = P[3]; g.fillRect(x + 1, y + 4, 9, 1);
+      px(g, x + 2, y + 2, P[0]); px(g, x + 3, y + 2, P[0]);
+    };
+    bar(4, 9); bar(1, 4);
   }
   else if (k === 'coin') { disc(g, 8, 8, 7, INK); disc(g, 8, 8, 6, (dx, dy) => dx + dy < -4 ? '#fff29a' : dx + dy > 4 ? '#c08a1a' : '#f2c23a'); disc(g, 8, 8, 3.2, '#ffe48a'); disc(g, 8.3, 8.3, 2.2, '#f2c23a'); }
   else if (ROLES[k]) { const s = podSprite(k, 'apple'); g.drawImage(s.c, 0, 1); }
