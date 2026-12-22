@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — the numbers: ores, levels, crew, upgrades, and the Belt Beacon.
 'use strict';
 
-const VERSION = '0.4';
+const VERSION = '0.5';
 const SAVE_KEY = s => 'minifolk_meteor_mines_save_' + s;
 const SETTINGS_KEY = 'minifolk_meteor_mines_settings';
 const SLOTS = [1, 2, 3];
@@ -13,6 +13,12 @@ const WORK_R = 215;                // the yard: Cutters and Haulers stay within 
 const POKE_R = 250;                // how far the station's own laser reaches
 const DEEP_IN = WORK_R + 110;      // the deep belt, where the big rocks turn, starts here
 const ST_R = 17;                   // the station's hull
+// An outfit starts on the Moon, on a plain at the foot of Dragonmelon Dome, and builds the ship that takes it to the belt.
+const MOON_R = 560;                // the plain
+const FAR_IN = WORK_R + 40;        // the far rocks on the plain lie from here out
+const HORIZON = -74;               // the plain ends at a horizon this far north of the pad, with the Dome on it
+const MOON_N = -48;                // and no rock lies farther north than this
+const MOON_LVL = 3;                // the levels done on the Moon; after them the crew build the ship
 const GOAL_BASE = 60, GOAL_GROW = 1.65;
 
 // ---------------------------------------------------------------- small helpers
@@ -83,6 +89,14 @@ const LEVELS = LEVEL_NAMES.map((name, i) => {
 const CUT_LVL = 3;                 // the level that opens cut lines
 const FETCH_LVL = 2;               // the level that opens fetching rocks from the deep belt
 
+// after the Moon's levels: the ship, built in stages on the pad out of what is in the hold. Finished, it is the
+// station the outfit works from in the belt.
+const SHIP = [
+  { name: 'the Frame', need: { pebble: 200, copper: 150 }, coins: 300 },
+  { name: 'the Hull', need: { copper: 350, tin: 200 }, coins: 900 },
+  { name: 'the Cabin', need: { pebble: 400, tin: 350 }, coins: 1800 },
+  { name: 'the Engines', need: { copper: 500, tin: 500 }, coins: 3000 },
+];
 // after the last level: the Belt Beacon, built in stages out of what is in the hold
 const LIGHT = [
   { name: 'the Footing', need: { pebble: 2000, nickel: 600 }, coins: 100000 },
@@ -99,7 +113,7 @@ const ROLES = {
     ranks: [1000, 12000, 50000], step: 2, perk: 'Carries {n} more chunks a trip' },
   tug: { name: 'Tug', plural: 'Tugs', desc: 'Hitches to a rock and hauls it home to a mooring. Big rocks want several.', did: 'rocks hitched', lvl: 2, cost: 60, grow: 2.1, col: '#5aa335',
     ranks: [5, 30, 70], step: 15, perk: 'Pulls {n}% harder' },
-  scout: { name: 'Scout', plural: 'Scouts', desc: 'Roams the deep belt and dusts off far rocks to show what is inside.', did: 'rocks looked over', lvl: 3, cost: 150, grow: 2.6, col: '#e0b62e',
+  scout: { name: 'Scout', plural: 'Scouts', desc: 'Roams far out and dusts off rocks to show what is inside.', did: 'rocks looked over', lvl: 3, cost: 150, grow: 2.6, col: '#e0b62e',
     ranks: [10, 45, 90], step: 20, perk: 'Looks a rock over {n}% quicker' },
   borer: { name: 'Borer', plural: 'Borers', desc: 'Grinds Hard Husk off a rock with a drill that lasers cannot match.', did: 'husk bored', lvl: 6, cost: 2500, grow: 2.2, col: '#8a5ac8',
     ranks: [800, 10000, 40000], step: 10, perk: 'Bores {n}% faster' },
@@ -136,7 +150,7 @@ const UPG = [
   { id: 'thrust', name: 'Peppy Thrusters', desc: 'Every pod flies 10% faster.', cost: 70, grow: 2.3, max: 10, lvl: 2 },
   { id: 'scoop', name: 'Wider Whiskers', desc: 'Haulers gather chunks from farther off.', cost: 60, grow: 2.4, max: 8, lvl: 2 },
   { id: 'winch', name: 'Wilful Winches', desc: 'Tugs pull 30% harder, so a rock comes home sooner.', cost: 90, grow: 2.4, max: 8, lvl: 2 },
-  { id: 'mast', name: 'More Moorings', desc: 'One more mooring for a rock beside the station.', cost: 400, grow: 6, max: 3, lvl: 2 },
+  { id: 'mast', name: 'More Moorings', desc: 'One more mooring for a rock beside the station.', cost: 400, grow: 6, max: 3, lvl: 2, belt: true },
   { id: 'magnet', name: 'Hopper Hum', desc: 'The station draws chunks in from farther off.', cost: 80, grow: 2.5, max: 8, lvl: 3 },
   { id: 'radio', name: 'Rock Radio', desc: 'Drifters come by 10% sooner, and idle Tugs go farther out for a rock by themselves.', cost: 150, grow: 2.6, max: 8, lvl: 4 },
   { id: 'pierce', name: 'Piercing Prisms', desc: 'Every laser gets through Hard Husk 45% faster.', cost: 3000, grow: 2.5, max: 8, lvl: 6 },
@@ -179,5 +193,6 @@ const STAMPS = [
   { id: 'bar500', ico: 'bar_gold', name: 'Foundry Folk', desc: 'Press 500 bars.', test: () => S.barsMade >= 500 },
   { id: 'top', ico: 'coin', name: 'Sold at the Top', desc: 'Sell 50 chunks of one ore at the very top of its price.', test: () => S.best.top >= 50 },
   { id: 'rich', ico: 'coin', name: 'Moneybags', desc: 'Earn a million coins.', test: () => S.earned >= 1e6 },
+  { id: 'liftoff', ico: 'ship', name: 'Liftoff', desc: 'Build the ship and leave the Moon.', test: () => S.launchAt > 0 },
   { id: 'lit', ico: 'beacon', name: 'Light in the Dark', desc: 'Light the Belt Beacon.', test: () => S.won },
 ];

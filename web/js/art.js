@@ -38,6 +38,11 @@ function paintBody(b) {
     d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = 255;
   }
   b.g.putImageData(b.im, 0, 0); b.pix = false;
+  if (onMoon()) {                              // on the ground a rock throws a shadow: the same shape, all dark
+    if (!b.sh) { b.sh = newCanvas(w, h); b.shg = b.sh.getContext('2d'); b.shim = b.shg.createImageData(w, h); }
+    const sd = b.shim.data; for (let idx = 0, n = w * h; idx < n; idx++) { const o = idx * 4; sd[o] = 16; sd[o + 1] = 12; sd[o + 2] = 30; sd[o + 3] = c[idx] ? 255 : 0; }
+    b.shg.putImageData(b.shim, 0, 0);
+  }
 }
 
 // ---------------------------------------------------------------- pods
@@ -90,19 +95,171 @@ function stationSprite(bunk, light, smelter) {
   box(-9, -R0 - 6, 1, 7, INK); box(-10, -R0 - 7, 3, 2, INK);
   // hopper mouth
   box(-7, R0 - 3, 14, 7, INK); box(-6, R0 - 2, 12, 5, '#f2c23a'); box(-4, R0 - 1, 8, 4, '#2a1d16'); box(-6, R0 - 2, 12, 1, '#ffe48a');
-  // hull
+  hullPaint(g, ax, ay, true);
+  return _st[key] = { c, ax, ay };
+}
+// the round hull itself. painted: with its red band, lit windows and roof hatch; otherwise bare plates, as it is on
+// the pad before the cabin is fitted
+function hullPaint(g, ax, ay, painted) {
+  const R0 = ST_R, box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(ax + x, ay + y, w, h); };
   disc(g, ax, ay, R0 + 1, INK);
   disc(g, ax, ay, R0, (dx, dy) => {
     const s = dx * 0.7 + dy;
-    if (dy > -4.5 && dy < 4.5) { if (dy < -3.5 || dy > 3.5) return '#fbf3df'; return s > 9 ? '#9c2c24' : s < -10 ? '#e86a5a' : '#c8463a'; }
+    if (painted && dy > -4.5 && dy < 4.5) { if (dy < -3.5 || dy > 3.5) return '#fbf3df'; return s > 9 ? '#9c2c24' : s < -10 ? '#e86a5a' : '#c8463a'; }
+    if (!painted && (Math.floor(dx + 60) % 7 === 0 || Math.floor(dy + 60) % 8 === 0)) return s > 6 ? '#a8987a' : '#c8b894';      // seams between the plates
     return s < -12 ? '#fffaf0' : s > 12 ? '#b8a482' : s > 6 ? '#d4c4a0' : '#eaddbe';
   });
-  for (let n = -2; n <= 2; n++) { box(n * 6 - 1, -2, 3, 4, INK); box(n * 6 - 1, -1, 3, 2, '#ffe48a'); box(n * 6 - 1, -1, 1, 1, '#fff8d0'); }
-  // roof hatch and rivets
-  box(-3, -R0 + 2, 6, 3, '#b8a482'); box(-3, -R0 + 2, 6, 1, '#fffaf0');
+  if (painted) {
+    for (let n = -2; n <= 2; n++) { box(n * 6 - 1, -2, 3, 4, INK); box(n * 6 - 1, -1, 3, 2, '#ffe48a'); box(n * 6 - 1, -1, 1, 1, '#fff8d0'); }
+    box(-3, -R0 + 2, 6, 3, '#b8a482'); box(-3, -R0 + 2, 6, 1, '#fffaf0');      // roof hatch
+  }
   for (const a of [0.7, 1.4, 2.1, 2.8, -0.7, -1.4, -2.1, -2.8]) px(g, Math.floor(ax + Math.sin(a) * (R0 - 3)), Math.floor(ay - Math.cos(a) * (R0 - 3)), 'rgba(61,42,31,.45)');
-  return _st[key] = { c, ax, ay };
 }
+
+// ---------------------------------------------------------------- the yard on the Moon
+// A round landing pad with a hopper, a gantry and the Poker's mast. The ship is built on it a stage at a time:
+// 1 the Frame (ribs), 2 the Hull (bare plates), 3 the Cabin (paint, windows, aerial), 4 the Engines. Finished, it is the
+// station of the belt, sitting on its legs. hull: false leaves the ship off, for when it has just left.
+const _yard = {};
+function yardSprite(stage, hull) {
+  const key = stage + (hull ? 'h' : ''); if (_yard[key]) return _yard[key];
+  const W0 = 64, H0 = 84, ax = 32, ay = 56, c = newCanvas(W0, H0), g = c.getContext('2d'), R0 = ST_R;
+  const box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(ax + x, ay + y, w, h); };
+  // the pad: poured stone, a ring of hazard marks, a landing circle
+  disc(g, ax, ay, 23, INK);
+  disc(g, ax, ay, 22, (dx, dy) => { const s = dx + dy; return s < -18 ? '#8d87a6' : s > 18 ? '#5a5674' : '#726d8c'; });
+  for (let n = 0; n < 24; n++) { const a = n / 24 * TAU, x = Math.floor(ax + Math.cos(a) * 20), y = Math.floor(ay + Math.sin(a) * 20); g.fillStyle = n % 2 ? '#f2c23a' : '#3d2a1f'; g.fillRect(x, y, 2, 2); }
+  for (let n = 0; n < 40; n++) { const a = n / 40 * TAU; if (n % 2) px(g, Math.floor(ax + Math.cos(a) * 13), Math.floor(ay + Math.sin(a) * 13), '#a8a2c0'); }
+  if (!hull || stage < 1) { box(-1, -5, 2, 10, '#a8a2c0'); box(-5, -1, 10, 2, '#a8a2c0'); }          // the cross in the middle of an empty pad
+  // gantry: a lattice tower beside the pad with an arm over it
+  box(21, -R0 - 12, 5, R0 + 22, INK); box(22, -R0 - 11, 3, R0 + 20, '#8a8478');
+  for (let y = -R0 - 10; y < 9; y += 4) { box(22, y, 3, 1, '#5c5648'); px(g, ax + 23, ay + y + 2, '#c8c0ac'); }
+  box(10, -R0 - 13, 16, 3, INK); box(11, -R0 - 12, 14, 1, '#b0a898'); box(11, -R0 - 10, 1, 4, INK); px(g, ax + 11, ay - R0 - 6, '#f2c23a');
+  // the Poker's mast
+  box(-9, -R0 - 6, 1, 7, INK); box(-10, -R0 - 7, 3, 2, INK);
+  // hopper mouth
+  box(-7, R0 - 3, 14, 7, INK); box(-6, R0 - 2, 12, 5, '#f2c23a'); box(-4, R0 - 1, 8, 4, '#2a1d16'); box(-6, R0 - 2, 12, 1, '#ffe48a');
+  if (!hull || stage < 1) return _yard[key] = { c, ax, ay };
+  // landing legs, splayed out from under the hull
+  for (const sx of [-1, 1]) { box(sx * 15 - 2, 11, 5, 5, INK); box(sx * 15 - 1, 12, 3, 3, '#8a8478'); box(sx * 15 - 1, 12, 3, 1, '#c8c0ac'); box(sx * 18 - 2, 15, 5, 3, INK); box(sx * 18 - 1, 16, 3, 1, '#b0a898'); }
+  if (stage >= 4) {                             // engine bells
+    for (const sx of [-1, 1]) { box(sx * 9 - 3, R0 - 4, 6, 8, INK); box(sx * 9 - 2, R0 - 3, 4, 6, '#6a7482'); box(sx * 9 - 2, R0 - 3, 4, 1, '#aab4c0'); box(sx * 9 - 1, R0 + 1, 2, 2, '#2a1d16'); }
+  }
+  if (stage === 1) {                            // just the ribs: you can see the pad through them
+    for (let y = -R0 - 1; y <= R0 + 1; y++) for (let x = -R0 - 1; x <= R0 + 1; x++) {
+      const q = (x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5); if (q > (R0 + 1) * (R0 + 1)) continue;
+      const rim = q > (R0 - 1.2) * (R0 - 1.2), rib = Math.abs(x) % 8 < 1 || Math.abs(y) % 8 < 1; if (!rim && !rib) continue;
+      px(g, ax + x, ay + y, q > R0 * R0 ? INK : rim ? (x + y < -8 ? '#dfe6ee' : x + y > 8 ? '#6a7482' : '#aab4c0') : (Math.abs(x) % 8 < 1 && Math.abs(y) % 8 < 1 ? '#dfe6ee' : '#8f99a6'));
+    }
+    return _yard[key] = { c, ax, ay };
+  }
+  hullPaint(g, ax, ay, stage >= 3);
+  if (stage === 2) { box(-12, -9, 6, 5, '#f2c23a'); box(-12, -9, 6, 1, '#ffe48a'); box(-11, -7, 4, 2, '#3d2a1f'); }      // a hatch still open, and work to do
+  return _yard[key] = { c, ax, ay };
+}
+
+// ---------------------------------------------------------------- the Moon underfoot, and what is on its horizon
+// The ground: fine dust in three tones with craters, lit from the upper left like everything else. It repeats every
+// GROUND units, and wraps so that the join does not show.
+const GROUND = 512;
+function groundTile() {
+  const N = GROUND, c = newCanvas(N, N), g = c.getContext('2d'), im = g.createImageData(N, N), d = im.data, rnd = seeded(8128), G = 16;
+  const lat = () => { const a = []; for (let i = 0; i < G * G; i++) a.push(rnd()); return a; };
+  const l1 = lat(), l2 = lat();
+  const samp = (a, x, y, k) => { const fx = x / N * G * k, fy = y / N * G * k, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty), q = (u, v) => a[((v % G + G) % G) * G + ((u % G + G) % G)];
+    return lerp(lerp(q(i, j), q(i + 1, j), sx), lerp(q(i, j + 1), q(i + 1, j + 1), sx), sy); };
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], tone = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) tone[y * N + x] = samp(l1, x, y, 1) * 0.7 + samp(l2, x, y, 2) * 0.3 + (bayer[(y & 3) * 4 + (x & 3)] / 16 - 0.5) * 0.16;
+  // craters: a dish (darker, in shadow under its upper-left lip) with a bright lip lower right
+  const mark = new Int8Array(N * N);
+  for (let n = 0; n < 46; n++) {
+    const big = n < 3, r = big ? 14 + rnd() * 12 : 2.5 + rnd() * 7, cx = rnd() * N, cy = rnd() * N;
+    for (let dy = -Math.ceil(r) - 2; dy <= Math.ceil(r) + 2; dy++) for (let dx = -Math.ceil(r) - 2; dx <= Math.ceil(r) + 2; dx++) {
+      const q = Math.hypot(dx, dy) / r; if (q > 1.12) continue;
+      const idx = ((Math.floor(cy + dy) % N + N) % N) * N + ((Math.floor(cx + dx) % N + N) % N), s = (dx + dy) / r;
+      mark[idx] = q > 0.9 ? (s > 0.25 ? 3 : s < -0.25 ? -2 : mark[idx]) : (s < -0.55 ? -3 : s > 0.75 ? 1 : -1);
+    }
+  }
+  const PALG = [[52, 48, 72], [62, 58, 84], [72, 67, 96], [83, 78, 108], [100, 95, 126], [124, 118, 150]];      // deep shade .. bright lip
+  for (let i = 0; i < N * N; i++) {
+    const t = tone[i]; let k = t < 0.4 ? 1 : t < 0.62 ? 2 : 3;
+    const m = mark[i]; if (m === 3) k = 5; else if (m === 1) k = 4; else if (m === -1) k = Math.max(1, k - 1); else if (m === -2) k = 1; else if (m === -3) k = 0;
+    else if (rnd() < 0.004) k = 4;              // a pebble catching the light
+    const p = PALG[k], o = i * 4; d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); return c;
+}
+// far hills along the horizon, to tile sideways
+function hillStrip() {
+  const N = 512, H = 30, c = newCanvas(N, H), g = c.getContext('2d'), rnd = seeded(31), ph = [rnd() * TAU, rnd() * TAU, rnd() * TAU, rnd() * TAU];
+  for (let x = 0; x < N; x++) {
+    const a = x / N * TAU, top = Math.round(H - 7 - 7 * Math.sin(a * 2 + ph[0]) - 5 * Math.sin(a * 5 + ph[1]) - 3 * Math.sin(a * 11 + ph[2]) - 1.5 * Math.sin(a * 23 + ph[3]));
+    for (let y = Math.max(0, top); y < H; y++) px(g, x, y, y === top ? '#b0aaca' : y < top + 3 && Math.sin(a * 5 + ph[1]) > 0 ? '#8a84a8' : '#6a6588');
+  }
+  return c;
+}
+// the Earth, three-quarters lit
+function earthSprite() {
+  const R0 = 21, c = newCanvas(R0 * 2 + 4, R0 * 2 + 4), g = c.getContext('2d'), cx = R0 + 2, cy = R0 + 2, rnd = seeded(1969), land = [];
+  for (let n = 0; n < 9; n++) land.push([cx + (rnd() - 0.5) * R0 * 1.6, cy + (rnd() - 0.5) * R0 * 1.6, 3 + rnd() * 6]);
+  const cloud = []; for (let n = 0; n < 7; n++) cloud.push([cx + (rnd() - 0.5) * R0 * 1.8, cy + (rnd() - 0.5) * R0 * 1.8, 2 + rnd() * 5]);
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  disc(g, cx, cy, R0, (dx, dy) => {
+    const x = cx + dx, y = cy + dy, s = (dx * 0.8 + dy * 0.6) / R0 + (bayer[((y | 0) & 3) * 4 + ((x | 0) & 3)] / 16 - 0.5) * 0.25, night = s > 0.55;
+    if (cloud.some(q => (x - q[0]) * (x - q[0]) * 0.35 + (y - q[1]) * (y - q[1]) < q[2])) return night ? '#3a4a6a' : s > 0.1 ? '#c8d8ea' : '#ffffff';
+    if (land.some(q => (x - q[0]) * (x - q[0]) + (y - q[1]) * (y - q[1]) < q[2] * q[2])) return night ? '#1c3a34' : s > 0.1 ? '#3f8a4a' : '#6ab85a';
+    return night ? '#162a54' : s > 0.1 ? '#2f62b8' : s > -0.5 ? '#4a8ae0' : '#7ab4f4';
+  });
+  return c;
+}
+// Dragonmelon Dome: a great glass bubble on a low wall, with gardens, little houses and dragonmelon vines inside, and
+// the airlock the crew come out of in the middle of the wall. Anchored at the middle of its foot.
+function domeSprite() {
+  const W0 = 200, H0 = 86, c = newCanvas(W0, H0), g = c.getContext('2d'), cx = W0 / 2, base = H0 - 12, rx = 94, ry = 70, rnd = seeded(2026);
+  const box = (x, y, w, h, co) => { g.fillStyle = co; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  const inside = (x, y) => { const ex = (x + 0.5 - cx) / rx, ey = (y + 0.5 - base) / ry; return y < base && ex * ex + ey * ey <= 1; };
+  const hill = x => base - 12 - 6 * Math.sin((x - 20) / 31) - 3 * Math.sin(x / 13 + 1.3);
+  // air and ground
+  for (let y = 0; y < base; y++) for (let x = 0; x < W0; x++) {
+    if (!inside(x, y)) continue; const h = hill(x);
+    px(g, x, y, y > h + 5 ? ((x + y) % 5 === 0 ? '#4a9030' : '#3f7f25') : y > h + 1 ? '#5aa335' : y > h ? '#9ad870' : y > base - 44 ? ((x + y * 2) % 3 === 0 && y > base - 32 ? '#3a7286' : '#2f6278') : '#274f68');
+  }
+  const put = (x, y, w, h, co) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (inside(Math.round(x) + i, Math.round(y) + j)) px(g, Math.round(x) + i, Math.round(y) + j, co); };
+  // trees, houses, vines
+  for (let n = 0; n < 10; n++) {
+    const x = cx - 80 + n * 17 + rnd() * 6, h = hill(x), kind = n % 3;
+    if (kind === 0) {                           // a round tree
+      put(x, h - 7, 2, 8, '#6a4a2a'); for (let j = -6; j <= 3; j++) for (let i = -5; i <= 5; i++) if (i * i + j * j * 1.3 <= 27) put(x + 1 + i, h - 11 + j, 1, 1, i + j < -3 ? '#9ad870' : i + j > 3 ? '#2f6a1c' : '#5aa335');
+    } else if (kind === 1) {                    // a little house, barn red and cream
+      const w = 11 + (n % 2) * 3, hh = 7 + (n % 4);
+      put(x - 1, h - hh, w + 2, hh + 1, INK); put(x, h - hh + 1, w, hh, '#fbf3df'); put(x + w - 3, h - hh + 1, 3, hh, '#d4c4a0');
+      for (let j = 0; j < 5; j++) { put(x - 2 + j, h - hh - j - 1, w + 4 - j * 2, 1, j ? '#c8463a' : '#9c2c24'); }
+      put(x + 2, h - hh + 3, 2, 2, '#ffe48a'); if (w > 11) put(x + 7, h - hh + 3, 2, 2, '#ffe48a'); put(x + w - 5, h - 4, 3, 4, '#8a5a32');
+    } else {                                    // a dragonmelon vine on a pole
+      put(x, h - 15, 1, 16, '#3f7f25'); put(x - 3, h - 12, 3, 1, '#5aa335'); put(x + 1, h - 9, 3, 1, '#5aa335'); put(x - 2, h - 6, 2, 1, '#5aa335');
+      for (const q of [[-4, -15], [2, -12], [-3, -8]]) { put(x + q[0], h + q[1], 4, 4, '#e83a8a'); put(x + q[0], h + q[1], 2, 1, '#ff8ac0'); put(x + q[0] + 3, h + q[1] + 3, 1, 1, '#a81a5a'); put(x + q[0] + 1, h + q[1] - 1, 2, 1, '#9ad870'); }
+    }
+  }
+  // glass: ribs, a sheen on the upper left, and the rim
+  for (let y = 0; y < base; y++) for (let x = 0; x < W0; x++) {
+    if (!inside(x, y)) continue;
+    const ex = (x + 0.5 - cx) / rx, ey = (y + 0.5 - base) / ry, q = ex * ex + ey * ey, w = Math.sqrt(Math.max(1e-6, 1 - ey * ey)), lon = ex / w;
+    const rim = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1);
+    if (rim) px(g, x, y, ex + ey < -0.6 ? '#ffffff' : '#bfe6f8');
+    else if (q > 0.93) px(g, x, y, 'rgba(191,230,248,.55)');
+    else if (Math.abs(lon * 5 - Math.round(lon * 5)) < 0.035 / w || Math.abs(ey * -4 - Math.round(ey * -4)) < 0.03) px(g, x, y, 'rgba(210,240,255,.34)');
+    else if (ex * 0.8 + ey < -0.72 && ex * 0.8 + ey > -1.02 && (x + y) % 2 === 0) px(g, x, y, 'rgba(255,255,255,.3)');
+  }
+  // the wall it stands on, and the airlock
+  box(cx - rx - 4, base, rx * 2 + 8, 12, INK); box(cx - rx - 3, base + 1, rx * 2 + 6, 10, '#8e88a8'); box(cx - rx - 3, base + 1, rx * 2 + 6, 2, '#c4bedc'); box(cx - rx - 3, base + 8, rx * 2 + 6, 3, '#6a6588');
+  for (let x = cx - rx + 5; x < cx + rx - 4; x += 14) { box(x, base + 4, 5, 3, '#3d2a1f'); box(x + 1, base + 5, 3, 1, x % 28 < 14 ? '#ffe48a' : '#7ee0f0'); }
+  box(cx - 13, base - 9, 26, 21, INK); box(cx - 12, base - 8, 24, 20, '#b8b2cc'); box(cx - 12, base - 8, 24, 2, '#e4def4');
+  box(cx - 8, base - 4, 16, 16, '#3d2a1f'); box(cx - 7, base - 3, 14, 15, '#57506e'); box(cx - 1, base - 3, 1, 15, '#3d2a1f'); box(cx - 7, base - 3, 14, 1, '#7a7494');
+  for (let x = -12; x < 12; x += 4) box(cx + x, base - 10, 2, 2, (x / 4) % 2 ? '#f2c23a' : '#3d2a1f');
+  box(cx - 16, base - 12, 3, 3, '#ff5a4a'); box(cx + 13, base - 12, 3, 3, '#9ad870');
+  return { c, ax: cx, ay: H0 };
+}
+
 
 // ---------------------------------------------------------------- icons
 const _MAPCOL = { '#': INK, w: '#ffffff', p: '#fbf3df', y: '#f2c23a', Y: '#ffe48a', r: '#d8463a', R: '#f08070', b: '#4f7fb8', B: '#9ac4f0', g: '#5aa335', G: '#9ad870', o: '#e8843a',
@@ -130,6 +287,7 @@ const ICON_MAPS = {
   pip: ['.........Y..', '........#o#.', '.......#....', '...#####....', '..#ddddd#...', '.#dSdddkk#..', '.#dSddkkk#..', '.#dddkkkk#..', '.#ddkkkkk#..', '..#kkkkk#...', '...#####....', '............'],
   smelter: ['.......###..', '.......#s#..', '.......#s#..', '..########..', '.#NNNNNNNN#.', '.#nnnnnnnn#.', '.#n######n#.', '.#n#oYYo#n#.', '.#n#YwwY#n#.', '.#n#oYYo#n#.', '.#nnnnnnnn#.', '.##########.'],
   hearth: ['.....#......', '....#o#.....', '....#o#.#...', '...#oo##o#..', '..#ooYoooo#.', '..#oYYYooo#.', '.#ooYwYYoo#.', '.#oYYwwYoo#.', '.#oYwwwYoo#.', '..#oYwwYo#..', '...#oooo#...', '....####....'],
+  ship: ['....####....', '..##pppp##..', '.#pppppppp#.', '#pppppppppp#', '#rrrrrrrrrr#', '#rYrYrYrYrr#', '#rrrrrrrrrr#', '#pppppppppp#', '.#pppppppp#.', '..##pppp##..', '...#oYYo#...', '....#oo#....'],
   warn: ['.....##.....', '....#YY#....', '....#YY#....', '...#Y##Y#...', '...#Y##y#...', '..#YY##yy#..', '..#YY##yy#..', '.#YYY##yyy#.', '.#YYYYyyyy#.', '#YYYY##yyyy#', '#YYYyyyyyyy#', '############'],
 };
 const _ico = {};

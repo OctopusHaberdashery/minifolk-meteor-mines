@@ -8,7 +8,7 @@ const web = path.join(__dirname, '..', 'web'), simPath = process.argv[2] || path
 vm.runInThisContext(fs.readFileSync(path.join(web, 'js', 'data.js'), 'utf8') + '\n;\n' + fs.readFileSync(simPath, 'utf8') + `
 let seed = 12345; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 function yard(nHaul) {
-  newGame(1); S.lvl = 8; S.crew.length = 0; for (let i = 0; i < nHaul; i++) addCrew('hauler'); S.up.basket = 4; S.up.scoop = 2; S.up.thrust = 2; S.up.bunk = 3;
+  newGame(1, false, 'belt'); S.lvl = 8; S.crew.length = 0; for (let i = 0; i < nHaul; i++) addCrew('hauler'); S.up.basket = 4; S.up.scoop = 2; S.up.thrust = 2; S.up.bunk = 3;
   W.bodies.length = 0; W.chunks.length = 0; makePods(); S.spawnT = 1e9; S.deepT = 1e9;
   const rocks = [];
   for (let k = 0; k < 3; k++) { const b = genRock(30, 8), an = -Math.PI / 2 + k * TAU / 3, d = ST_R + 34 + b.r; b.x = Math.cos(an) * d; b.y = Math.sin(an) * d; b.va = 0.03; b.moored = true; b.berth = k; if (typeof addRock === 'function') addRock(b); else W.bodies.push(b); rocks.push(b); }

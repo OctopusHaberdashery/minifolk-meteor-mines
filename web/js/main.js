@@ -1,7 +1,7 @@
 // Minifolk Meteor Mines — boot, main loop, app lifecycle.
 'use strict';
 
-// ?dev=N runs the belt N times faster, for testing
+// ?dev=N runs the game N times faster, for testing
 const DEV = (() => { const m = /[?&]dev=(\d+)/.exec(location.search); return m ? Math.max(1, +m[1]) : 0; })();
 let DEV_SPEED = DEV || 1;
 const LIVE_STEP = 1 / 60;
@@ -13,10 +13,10 @@ function startGame(slot, fresh) {
     if (!ok) { demoWorld(); toast("That save couldn't be opened.", true, 'warn'); return; }
   } else newGame(slot);
   SET.lastSlot = slot; saveSettings();
-  UI.inGame = true; UI.paused = false; UI.cut = false; UI.sel = null; R.parts.length = 0; R.cutLine = null;
+  UI.inGame = true; UI.paused = false; UI.cut = false; UI.sel = null; R.parts.length = 0; R.cutLine = null; R.lift = null; camLimits();
   $('title').classList.add('hidden'); document.querySelector('.ver').classList.add('hidden'); $('hud').classList.remove('hidden');
   closePanel(); buildHud();
-  CAM.x = 0; CAM.y = 0; CAM.z = CAM.zMin; fitView();       // open on the whole patch, then swoop in on the station
+  CAM.x = 0; CAM.y = onMoon() ? (MOON_R + HORIZON - SKY_UP) / 2 : 0; CAM.z = CAM.zMin; fitView();       // open on the whole patch, then swoop in on the station
   saveT = 0; acc = 0; saveGame(); keepAwake();
   if (!fresh) setTimeout(awayNote, 900);
 }
@@ -27,7 +27,7 @@ function toTitle() {
   demoWorld(); buildTitleMenu();
 }
 // behind the title: a busy little outfit going about its day
-function demoWorld() { newGame(-1, true); R.parts.length = 0; CAM.x = 0; CAM.y = 0; CAM.z = R.z0 * 0.85; CAM.fly = false; clampCam(); titleT = 0; }
+function demoWorld() { newGame(-1, true); R.lift = null; camLimits(); R.parts.length = 0; CAM.x = 0; CAM.y = 0; CAM.z = R.z0 * 0.85; CAM.fly = false; clampCam(); titleT = 0; }
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -47,7 +47,7 @@ function frame(now) {
   if (UI.inGame) {
     updateHud(dt);
     liveT += dt; if (liveT >= 0.25) { liveT = 0; liveTick(); rockCard(); radarTick(); }
-    if (running) { saveT += dt; if (saveT >= SET.autosave) { saveT = 0; saveGame(); } }
+    if (running) { liftTick(dt); saveT += dt; if (saveT >= SET.autosave) { saveT = 0; saveGame(); } }
   } else { titleT += dt; CAM.x = Math.sin(titleT * 0.05) * 46; CAM.y = Math.cos(titleT * 0.04) * 26; }
   render(dt);
   let beams = POKE.on && POKE.hit ? 2 : 0; for (const p of W.pods) if (p.beam === 1) beams++;

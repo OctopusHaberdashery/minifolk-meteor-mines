@@ -6,7 +6,7 @@ global.localStorage = { getItem: k => store[k] || null, setItem(k, v) { store[k]
 const js = f => fs.readFileSync(path.join(__dirname, '..', 'web', f), 'utf8');
 vm.runInThisContext(['js/data.js', 'js/sim.js'].map(js).join('\n;\n') + `
 for (let run = 0; run < 8; run++) {
-  newGame(1); S.lvl = 3; addCrew('cutter'); makePods(); S.spawnT = 1e9;
+  newGame(1, false, 'belt'); S.lvl = 3; addCrew('cutter'); makePods(); S.spawnT = 1e9;
   const b = W.bodies[0], n0 = b.n, an = run * 0.7;
   const ok = addPlan(b, b.x - Math.cos(an) * 40, b.y - Math.sin(an) * 40, b.x + Math.cos(an) * 40, b.y + Math.sin(an) * 40);
   let t = 0; while (t < 240 && S.splits === 0) { update(STEP); t += STEP; EV.length = 0; }

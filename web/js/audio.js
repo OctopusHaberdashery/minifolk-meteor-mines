@@ -58,12 +58,21 @@ const AUDIO = {
     else if (e.t === 'smelter') { this.tone(90, 0.6, 'sine', 0.25, 0.6); this.hiss(0.6, 0.15, 600, 0.6); [7, 12, 19].forEach((s, i) => this.tone(this.note(s), 0.4, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.25 + i * 0.1)); }
     else if (e.t === 'rank') [7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.3, 'triangle', 0.11, 0, null, this.ctx.currentTime + i * 0.1));
     else if (e.t === 'stamp') { this.tone(110, 0.12, 'square', 0.08, 0.6); [12, 19, 24].forEach((s, i) => this.tone(this.note(s + 12), 0.35, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.12 + i * 0.08)); }
-    else if (e.t === 'level' || e.t === 'light') [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.5, 'triangle', 0.14, 0, null, this.ctx.currentTime + i * 0.09));
+    else if (e.t === 'fall') { if (this.ok('fall', 0.4)) this.tone(1500, 1.5, 'sine', 0.06, 0.18); }
+    else if (e.t === 'land') { this.tone(64, 0.7, 'sine', Math.min(0.4, 0.2 + e.r * 0.008), 0.45); this.hiss(0.6, 0.22, 260, 0.6); this.hiss(0.2, 0.12, 1800, 0.8); }
+    else if (e.t === 'ship') { this.tone(190, 0.1, 'square', 0.07, 0.7); this.hiss(0.25, 0.1, 2600, 1.2); [0, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.45, 'triangle', 0.13, 0, null, this.ctx.currentTime + 0.15 + i * 0.1)); }
+    else if (e.t === 'level' || e.t === 'light' || e.t === 'shipon' || e.t === 'arrive') [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.note(s + 12), 0.5, 'triangle', 0.14, 0, null, this.ctx.currentTime + i * 0.09));
   },
   ui(kind) {
     if (!this.on || this.ctx.state !== 'running') return;
     if (kind === 'buy') { this.tone(this.note(12), 0.12, 'triangle', 0.12); this.tone(this.note(19), 0.2, 'triangle', 0.12, 0, null, this.ctx.currentTime + 0.07); }
     else if (kind === 'sell') { this.tone(this.note(24), 0.1, 'triangle', 0.1); this.tone(this.note(28), 0.18, 'triangle', 0.1, 0, null, this.ctx.currentTime + 0.05); }
+    else if (kind === 'lift') {                 // engines: a long low roar that climbs, under a rush of air
+      const c = this.ctx, t = c.currentTime;
+      this.tone(46, 5.6, 'sawtooth', 0.2, 2.6); this.tone(69, 5.6, 'triangle', 0.16, 2.4);
+      for (let i = 0; i < 8; i++) { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), at = t + i * 0.65; s.buffer = this.noise; s.playbackRate.value = 0.5 + i * 0.06; f.type = 'lowpass'; f.frequency.value = 300 + i * 120;
+        g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.1 + Math.min(i, 4) * 0.05, at + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, at + 1.1); s.connect(f); f.connect(g); g.connect(this.sfxG); s.loop = true; s.start(at); s.stop(at + 1.15); }
+    }
     else if (kind === 'no') this.tone(130, 0.14, 'square', 0.05, 0.8);
     else this.tone(660, 0.05, 'sine', 0.05);
   },

@@ -26,9 +26,11 @@ function botThink() {
     }
   }
   // sell, keeping back what the Beacon needs and a little for the Smelter to be getting on with
-  const B = lightNow();
+  const B = buildNow();
   for (let k = 1; k < NM; k++) { const id = MATS[k].id; sell(id, Math.max(0, (S.inv[id] || 0) - (B && B.need[id] || 0) - smeltKeep(id))); sellBars(id); }
   if (B && canLight()) buildLight();
+  if (B && canShip()) buildShip();
+  if (shipReady()) launch();
   // buy the cheapest thing going, keeping the crew balanced
   for (let guard = 0; guard < 20; guard++) {
     let pickF = null, pc = 1e18;
@@ -39,7 +41,7 @@ function botThink() {
       const c = hireCost(want); if (c < pc) { pc = c; pickF = () => hire(want); }
     }
     if (!S.smelt.built && S.lvl >= SMELT.lvl && SMELT.cost < pc) { pc = SMELT.cost; pickF = buildSmelter; }
-    for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max || (u.needs === 'smelter' && !S.smelt.built)) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
+    for (const u of UPG) { if (S.lvl < u.lvl || upLvl(u.id) >= u.max || (u.needs === 'smelter' && !S.smelt.built) || (u.belt && onMoon())) continue; if (u.id === 'bunk' && S.crew.length < crewCap()) continue; const c = upCost(u.id); if (c < pc) { pc = c; pickF = () => buyUp(u.id); } }
     if (!pickF || S.coins < pc * (B ? 3 : 1)) break;
     pickF();
   }
@@ -47,11 +49,15 @@ function botThink() {
 // play for up to `hours` of game time and report when each level was reached
 function botRun(hours, step) {
   step = step || STEP;
-  const rep = { levels: [], end: null }, t0 = S.playTime; let think = 0, lvl = S.lvl, light = S.light;
+  const rep = { levels: [], end: null }, t0 = S.playTime; let think = 0, lvl = S.lvl, light = S.light, ship = S.ship, stage = S.stage, shipOn = S.shipOn;
   while (S.playTime - t0 < hours * 3600 && !S.won) {
     update(step); EV.length = 0;
     think -= step; if (think <= 0) { think = 1; botThink(); }
     if (S.lvl !== lvl) { lvl = S.lvl; rep.levels.push({ lvl, h: +((S.playTime - t0) / 3600).toFixed(2), crew: S.crew.length, coins: Math.round(S.coins), rocks: W.bodies.length, chunks: W.chunks.length }); }
+    const hNow = () => +((S.playTime - t0) / 3600).toFixed(2);
+    if (S.shipOn !== shipOn) { shipOn = S.shipOn; if (shipOn) rep.levels.push({ shipStarted: hNow(), crew: S.crew.length, coins: Math.round(S.coins) }); }
+    if (S.ship !== ship) { ship = S.ship; rep.levels.push({ ship, h: hNow() }); }
+    if (S.stage !== stage) { stage = S.stage; rep.levels.push({ launched: hNow(), crew: S.crew.length, coins: Math.round(S.coins), up: JSON.stringify(S.up) }); }
     if (S.light !== light) { light = S.light; rep.levels.push({ beacon: light, h: +((S.playTime - t0) / 3600).toFixed(2) }); }
   }
   rep.end = { h: +((S.playTime - t0) / 3600).toFixed(2), lvl: S.lvl, light: S.light, won: S.won, crew: S.crew.map(c => c.role[0]).join(''), up: S.up, earned: Math.round(S.earned), lost: S.lost, splits: S.splits, bonks: S.bonks, moors: S.moors, rocks: W.bodies.length, chunks: W.chunks.length,
